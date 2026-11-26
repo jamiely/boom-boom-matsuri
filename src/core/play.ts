@@ -4,13 +4,21 @@ import type { Note, Side } from './chart';
 export const WINDOWS = { great: 0.045, good: 0.09, bad: 0.135 } as const;
 /** The second drum of a BIG note must land within this of the first. */
 export const CHORD = 0.05;
+/**
+ * How long a frame waits before settling a note as missed, past its window. A press is judged by its own event
+ * timestamp, but it may be handled a few frames after it happened; settling only after this grace means a frame can
+ * never invalidate a press that was on time.
+ */
+export const LATE = 0.1;
 /** Gauge share at which a song counts as cleared. */
 export const CLEAR_LINE = 0.7;
 
 export type Grade = 'great' | 'good' | 'miss';
 export type Hit =
   | { type: 'judged'; note: number; grade: Grade; delta: number; side: Side }
-  | { type: 'chord'; note: number; side: Side }
+  /** The first drum of a BIG note: nothing counts until the other drum completes it. */
+  | { type: 'half'; note: number; side: Side }
+  | { type: 'chord'; note: number; grade: Grade; side: Side }
   | { type: 'roll'; note: number; side: Side };
 
 export function grade(delta: number): Grade | null {
@@ -35,75 +43,107 @@ export class Play {
   counts = { great: 0, good: 0, miss: 0 };
   /** First note that may still be judged; everything before it is settled. */
   cursor = 0;
-  private chord: { note: number; side: Side; time: number } | null = null;
+  /** A BIG note waiting for its second drum. */
+  private pending: { note: number; side: Side; time: number; delta: number } | null = null;
   private readonly base: number;
+  readonly judgedCount: number;
 
   constructor(readonly notes: Note[]) {
     this.results = notes.map(() => null);
-    const judged = notes.filter(n => n.kind !== 'roll').length;
-    this.base = judged ? 1_000_000 / judged : 0;
+    this.judgedCount = notes.filter(n => n.kind !== 'roll').length;
+    this.base = this.judgedCount ? 1_000_000 / this.judgedCount : 0;
   }
 
-  get judgedCount() { return this.notes.filter(n => n.kind !== 'roll').length; }
   get cleared() { return this.gauge >= CLEAR_LINE; }
   get finished() { return this.cursor >= this.notes.length; }
 
-  /** A drum press at song time t. Returns what it hit, or null when no note was near. */
+  /** A drum press at song time t (from its event timestamp). Returns what it hit, or null when no note was near. */
   press(side: Side, t: number): Hit | null {
     this.tick(t);
-    if (this.chord && this.chord.side !== side && t - this.chord.time <= CHORD) {
-      const note = this.chord.note;
-      this.chord = null;
-      this.score += this.base / 2 * this.bonus();
-      return { type: 'chord', note, side };
-    }
-    for (let i = this.cursor; i < this.notes.length; i++) {
-      const n = this.notes[i]!;
-      if (n.time - t > WINDOWS.bad) break;
-      if (n.kind === 'roll' && t >= n.time && t <= n.end) {
-        this.rollHits++;
-        this.score += 100;
-        return { type: 'roll', note: i, side };
+    const p = this.pending;
+    if (p) {
+      if (t - p.time > CHORD) this.settlePending();
+      else if (side !== p.side) {
+        this.pending = null;
+        const delta = Math.abs(t - this.notes[p.note]!.time) > Math.abs(p.delta) ? t - this.notes[p.note]!.time : p.delta;
+        const g = grade(delta) ?? 'miss';
+        this.judge(p.note, g);
+        return { type: 'chord', note: p.note, grade: g, side };
       }
     }
-    // The nearest unjudged note this drum can play; failing that, the nearest of the other drum is a miss.
+    // The nearest unjudged note this drum can play, and the nearest of the other drum.
     let best = -1, wrong = -1;
     for (let i = this.cursor; i < this.notes.length; i++) {
       const n = this.notes[i]!;
       if (n.time - t > WINDOWS.bad) break;
-      if (n.kind === 'roll' || this.results[i] !== null || grade(t - n.time) === null) continue;
+      if (n.kind === 'roll' || this.results[i] !== null || i === this.pending?.note || grade(t - n.time) === null) continue;
       const fits = n.kind === 'big' || n.side === side;
-      const target = fits ? best : wrong;
-      if (target < 0 || Math.abs(t - n.time) < Math.abs(t - this.notes[target]!.time)) {
+      const current = fits ? best : wrong;
+      if (current < 0 || Math.abs(t - n.time) < Math.abs(t - this.notes[current]!.time)) {
         if (fits) best = i; else wrong = i;
       }
     }
-    const i = best >= 0 ? best : wrong;
-    if (i < 0) return null;
-    const note = this.notes[i]!, delta = t - note.time;
-    const g = best >= 0 ? grade(delta)! : 'miss';
-    this.judge(i, g);
-    if (note.kind === 'big' && g !== 'miss') {
-      this.chord = { note: i, side, time: t };
-      this.score -= this.base / 2 * (g === 'great' ? 1 : 0.5) * this.bonus();
+    const roll = this.activeRoll(t);
+    // A note on time wins over a running roll (only a GREAT does, inside a roll, so mashing is not stolen early).
+    if (best >= 0) {
+      const g = grade(t - this.notes[best]!.time)!;
+      if (g === 'great' || (g === 'good' && roll < 0)) return this.hitNote(best, side, t);
     }
-    return { type: 'judged', note: i, grade: g, delta, side };
+    if (roll >= 0) {
+      this.rollHits++;
+      this.score += 100;
+      return { type: 'roll', note: roll, side };
+    }
+    const i = best >= 0 && (wrong < 0 || Math.abs(t - this.notes[best]!.time) <= Math.abs(t - this.notes[wrong]!.time)) ? best : wrong;
+    if (i < 0) return null;
+    if (i === best) return this.hitNote(best, side, t);
+    this.judge(i, 'miss');
+    return { type: 'judged', note: i, grade: 'miss', delta: t - this.notes[i]!.time, side };
   }
 
-  /** Settles notes that scrolled past their window without a press. Returns the indices that were missed. */
+  /** Settles notes (and an unfinished BIG) whose windows closed more than LATE ago. Returns the missed indices. */
   tick(t: number): number[] {
     const missed: number[] = [];
-    if (this.chord && t - this.chord.time > CHORD) this.chord = null;
+    if (this.pending && t - this.pending.time > CHORD + LATE) { missed.push(this.pending.note); this.settlePending(); }
     for (let i = this.cursor; i < this.notes.length && this.notes[i]!.time < t; i++) {
       const n = this.notes[i]!;
-      if (n.kind !== 'roll' && this.results[i] === null && t - n.time > WINDOWS.bad) { this.judge(i, 'miss'); missed.push(i); }
+      if (n.kind !== 'roll' && this.results[i] === null && i !== this.pending?.note && t - n.time > WINDOWS.bad + LATE) {
+        this.judge(i, 'miss'); missed.push(i);
+      }
     }
     while (this.cursor < this.notes.length) {
       const n = this.notes[this.cursor]!;
-      if (n.kind === 'roll' ? t <= n.end : this.results[this.cursor] === null) break;
+      if (n.kind === 'roll' ? t < n.end + LATE : this.results[this.cursor] === null) break;
       this.cursor++;
     }
     return missed;
+  }
+
+  /** The roll running at t; its end is exclusive. */
+  private activeRoll(t: number) {
+    for (let i = this.cursor; i < this.notes.length; i++) {
+      const n = this.notes[i]!;
+      if (n.time > t) break;
+      if (n.kind === 'roll' && t < n.end) return i;
+    }
+    return -1;
+  }
+
+  private hitNote(i: number, side: Side, t: number): Hit {
+    const n = this.notes[i]!, delta = t - n.time, g = grade(delta)!;
+    if (n.kind === 'big' && g !== 'miss') {
+      this.pending = { note: i, side, time: t, delta };
+      return { type: 'half', note: i, side };
+    }
+    this.judge(i, g);
+    return { type: 'judged', note: i, grade: g, delta, side };
+  }
+
+  /** A BIG played with one drum is not a BIG: it is a miss. */
+  private settlePending() {
+    if (!this.pending) return;
+    this.judge(this.pending.note, 'miss');
+    this.pending = null;
   }
 
   private bonus() { return 1 + Math.min(10, Math.floor(this.combo / 10)) / 100; }
@@ -117,9 +157,9 @@ export class Play {
       this.gauge = Math.max(0, this.gauge - 1.5 / n);
       return;
     }
+    this.score += this.base * (g === 'great' ? 1 : 0.5) * this.bonus();
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
-    this.score += this.base * (g === 'great' ? 1 : 0.5) * this.bonus();
     this.gauge = Math.min(1, this.gauge + (g === 'great' ? 1.25 : 0.75) / n);
   }
 

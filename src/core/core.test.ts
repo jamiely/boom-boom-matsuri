@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateChart, songSeconds, stepSeconds, type Note } from './chart';
-import { Play, WINDOWS } from './play';
+import { CHORD, LATE, Play, WINDOWS } from './play';
 import { SongClock, beatError, parseOffsets, tapStats } from './clock';
 import { pancakes } from '../songs/pancakes';
 import { Session } from './session';
@@ -21,18 +21,51 @@ describe('judgement windows', () => {
   it('the wrong drum is a miss, and an unpressed note is missed once its window passes', () => {
     const play = new Play([tap(1, 'left'), tap(2, 'right')]);
     expect(play.press('right', 1)).toMatchObject({ grade: 'miss', note: 0 });
-    expect(play.tick(2 + WINDOWS.bad + 0.001)).toEqual([1]);
+    expect(play.tick(2 + WINDOWS.bad + LATE + 0.001)).toEqual([1]);
     expect(play.counts).toEqual({ great: 0, good: 0, miss: 2 });
     expect(play.finished).toBe(true);
   });
 
   it('a BIG note takes both drums; the second within 50 ms completes it', () => {
     const play = new Play([{ kind: 'big', time: 1, step: 0 }]);
-    expect(play.press('left', 1)).toMatchObject({ type: 'judged', grade: 'great' });
-    const half = play.score;
-    expect(play.press('right', 1.03)).toMatchObject({ type: 'chord' });
-    expect(play.score).toBeCloseTo(half * 2);
+    expect(play.press('left', 1)).toMatchObject({ type: 'half' });
+    expect(play.score).toBe(0);
+    expect(play.press('right', 1.03)).toMatchObject({ type: 'chord', grade: 'great' });
     expect(Math.round(play.score)).toBe(1_000_000);
+    expect(play.rank).toBe('FULL COMBO');
+  });
+
+  it('a BIG played with one drum is a miss, and a GOOD chord pays half', () => {
+    const one = new Play([{ kind: 'big', time: 1, step: 0 }]);
+    one.press('left', 1);
+    one.tick(1 + CHORD + LATE + 0.01);
+    expect(one.counts).toEqual({ great: 0, good: 0, miss: 1 });
+    expect(one.score).toBe(0);
+    expect(one.rank).not.toBe('FULL COMBO');
+    const good = new Play([{ kind: 'big', time: 1, step: 0 }]);
+    good.press('left', 1.06);
+    expect(good.press('right', 1.07)).toMatchObject({ type: 'chord', grade: 'good' });
+    expect(Math.round(good.score)).toBe(500_000);
+  });
+
+  it('a frame drawn after a press never invalidates it: settling waits for late events', () => {
+    const play = new Play([tap(1), { kind: 'big', time: 2, step: 0 }]);
+    expect(play.tick(1.15)).toEqual([]);
+    expect(play.press('left', 1.0)).toMatchObject({ grade: 'great' });
+    play.press('left', 2.0);
+    play.tick(2.06);
+    expect(play.press('right', 2.03)).toMatchObject({ type: 'chord', grade: 'great' });
+    expect(play.counts.miss).toBe(0);
+  });
+
+  it('a BIG right at the end of a roll is not swallowed by the roll, and the roll end is exclusive', () => {
+    const notes: Note[] = [{ kind: 'roll', time: 46, end: 47, step: 0 }, { kind: 'big', time: 47, step: 0 }];
+    const play = new Play(notes);
+    expect(play.press('left', 46.5)).toMatchObject({ type: 'roll' });
+    expect(play.press('left', 46.98)).toMatchObject({ type: 'half', note: 1 });
+    expect(play.press('right', 46.99)).toMatchObject({ type: 'chord', grade: 'great' });
+    const edge = new Play([{ kind: 'roll', time: 1, end: 2, step: 0 }, tap(2)]);
+    expect(edge.press('left', 2)).toMatchObject({ type: 'judged', grade: 'great', note: 1 });
   });
 
   it('a full GREAT combo is worth 1,000,000 before the combo bonus, on the real chart', () => {
@@ -41,6 +74,7 @@ describe('judgement windows', () => {
     for (const n of notes) {
       if (n.kind === 'tap') play.press(n.side, n.time);
       if (n.kind === 'big') { play.press('left', n.time); play.press('right', n.time + 0.01); }
+      if (n.kind === 'roll') for (let t = n.time; t < n.end; t += 0.06) play.press('left', t);
     }
     play.tick(1e9);
     expect(play.counts.miss).toBe(0);

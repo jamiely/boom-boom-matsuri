@@ -60,7 +60,9 @@ export class Game {
     addEventListener('keydown', e => this.keydown(e));
     addEventListener('keyup', e => {
       this.held.delete(e.code);
-      if (this.screen.name === 'select' && BUTTON_OF[e.code] && BUTTON_OF[e.code] !== 'start1' && BUTTON_OF[e.code] !== 'start2') this.selectRelease();
+      const b = BUTTON_OF[e.code];
+      if (b === 'start1' || b === 'start2') this.startRelease(b);
+      else if (b && this.screen.name === 'select') this.selectRelease();
     });
     addEventListener('blur', () => this.held.clear());
     root.addEventListener('pointerdown', e => {
@@ -101,8 +103,11 @@ export class Game {
     if (b === 'start1' || b === 'start2') {
       if (s.name === 'play') return;
       if (s.name === 'results') { if (this.canLeaveResults(s)) this.screen = { name: 'title' }; return; }
-      if (s.name === 'title') this.screen = { name: 'select', tier: 1, holdStart: null };
-      else if (s.name === 'select') this.startSong(TIERS[s.tier]!);
+      // On the title and song select a start acts when released, so holding both (the operator chord) does nothing.
+      const other = b === 'start1' ? KEYS.start2 : KEYS.start1;
+      if (this.held.has(other)) this.startChord = true;
+      else if (!this.startDown) this.startChord = false;
+      this.startDown = true;
       return;
     }
     const side = b as Side;
@@ -119,6 +124,20 @@ export class Game {
       const t = this.session.clock.pressAt(this.anchor, stamp);
       this.react(this.session.press(side, t), side);
     }
+  }
+
+  private startDown = false;
+  private startChord = false;
+
+  private startRelease(b: Button) {
+    if (!this.startDown) return;
+    const other = b === 'start1' ? KEYS.start2 : KEYS.start1;
+    if (this.held.has(other)) return;
+    this.startDown = false;
+    if (this.startChord) { this.startChord = false; return; }
+    const s = this.screen;
+    if (s.name === 'title') this.screen = { name: 'select', tier: 1, holdStart: null };
+    else if (s.name === 'select') this.startSong(TIERS[s.tier]!);
   }
 
   /** One-button menu: tap cycles the tier, hold 0.6 s picks it. */
@@ -169,14 +188,21 @@ export class Game {
       if (play.rollHits % 5 === 0) fx.stamp(`${play.rollHits}!`, GUTTER.right, y - 330, now, C.lanternHot, 76);
       return;
     }
+    if (hit.type === 'half') {
+      fx.ring(x, y, now, C.gold, 110);
+      this.juice.fire('hit', 1, dir);
+      return;
+    }
     if (hit.type === 'chord') {
+      this.hitTimes.set(hit.note, now);
       this.audio.hit('big');
       this.juice.fire('big', 1);
       this.flash(2);
       fx.burst(x, y, now, '#f2bd62', 24, 'slice', 900);
       fx.ring(x, y, now, C.gold, 140);
-      fx.stamp('SIZZLE!!', W / 2, 300, now, C.gold, 120, 'ジュワー!');
+      fx.stamp(hit.grade === 'great' ? 'SIZZLE!!' : 'FLIP!', W / 2, 300, now, C.gold, hit.grade === 'great' ? 120 : 96, 'ジュワー!');
       this.garnish += 2;
+      this.milestone(play.combo, now);
       return;
     }
     this.hitTimes.set(hit.note, now);
@@ -197,13 +223,16 @@ export class Game {
       great ? 'イイネ!' : undefined, 0.45);
     this.garnish++;
     this.mascot.mood = play.combo >= 25 ? 'star' : 'happy';
+    this.milestone(play.combo, now);
+  }
+
+  private milestone(combo: number, now: number) {
     for (const [n, word, sub] of MILESTONES) {
-      if (play.combo === n) {
-        this.audio.hit('hey');
-        this.juice.fire('milestone', 1);
-        fx.stamp(word, W / 2, 470, now, C.pink, 130, sub, 1.1);
-        fx.burst(W / 2, 470, now, C.mint, 40, 'confetti', 900);
-      }
+      if (combo !== n) continue;
+      this.audio.hit('hey');
+      this.juice.fire('milestone', 1);
+      this.stage.fx.stamp(word, W / 2, 470, now, C.pink, 130, sub, 1.1);
+      this.stage.fx.burst(W / 2, 470, now, C.mint, 40, 'confetti', 900);
     }
   }
 
@@ -224,12 +253,12 @@ export class Game {
   // Calibration ------------------------------------------------------------------------------------------------------
 
   openCalibration() {
-    this.audio.stop();
+    this.audio.silence();
     this.screen = { name: 'calibrate', step: 'audio', start: this.scheduleClicks(), errors: [] };
   }
 
   openButtons() {
-    this.audio.stop();
+    this.audio.silence();
     const now = performance.now();
     this.screen = { name: 'buttons', lit: { left: 0, right: 0, start1: 0, start2: 0 }, last: now };
   }
@@ -237,6 +266,7 @@ export class Game {
   private static PERIOD = 0.5;
   /** Schedules 20 metronome clicks (the first 4 are a count-in) and returns the context time of the first. */
   private scheduleClicks() {
+    this.audio.silence();
     const start = this.audio.ctx.currentTime + 0.5;
     for (let i = 0; i < 20; i++) this.audio.click(start + i * Game.PERIOD, i % 4 === 0);
     return start;
@@ -250,7 +280,7 @@ export class Game {
       if (s.step === 'audio' && done) {
         this.save();
         this.screen = { name: 'calibrate', step: 'visual', start: this.scheduleClicks(), errors: [] };
-      } else if (s.step === 'visual') { this.save(); this.screen = { name: 'title' }; }
+      } else if (s.step === 'visual') { this.save(); this.audio.silence(); this.screen = { name: 'title' }; }
       return;
     }
     const nudge = b === 'left' ? -0.005 : 0.005;

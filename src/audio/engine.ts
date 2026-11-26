@@ -7,6 +7,8 @@ export class AudioEngine {
   private master = this.ctx.createGain();
   private hits = this.ctx.createGain();
   private source: AudioBufferSourceNode | null = null;
+  /** Bus for sounds a screen schedules ahead (metronome, fanfare); silence() drops it with everything pending on it. */
+  private scheduled: GainNode;
   muted = localStorage.getItem('bbm-muted') === '1';
 
   constructor() {
@@ -15,6 +17,16 @@ export class AudioEngine {
     limiter.threshold.value = -4; limiter.ratio.value = 12; limiter.attack.value = 0.001;
     this.master.connect(limiter).connect(this.ctx.destination);
     this.hits.gain.value = 0.7; this.hits.connect(this.master);
+    this.scheduled = this.newBus();
+  }
+
+  private newBus() { const g = this.ctx.createGain(); g.connect(this.master); return g; }
+
+  /** Stops the song and cuts every sound scheduled ahead by a screen. */
+  silence() {
+    this.stop();
+    this.scheduled.disconnect();
+    this.scheduled = this.newBus();
   }
 
   unlock() { if (this.ctx.state !== 'running') void this.ctx.resume(); }
@@ -44,7 +56,7 @@ export class AudioEngine {
 
   /** Starts the buffer a little ahead and returns the context time at which its first sample plays. */
   play(buffer: AudioBuffer, lead = 0.25) {
-    this.stop();
+    this.silence();
     const at = this.ctx.currentTime + lead;
     const src = this.ctx.createBufferSource();
     src.buffer = buffer; src.connect(this.master); src.start(at);
@@ -67,7 +79,8 @@ export class AudioEngine {
 
   /** The song-clear swell: Ode to Joy (public domain) on plucks and flute, a choir pad, claps and a crowd cheer. */
   fanfare() {
-    const t0 = this.ctx.currentTime + 0.05, out = this.master, beat = 0.24;
+    this.silence();
+    const t0 = this.ctx.currentTime + 0.05, out = this.scheduled, beat = 0.24;
     const D = 293.66, f = (semi: number) => D * 2 ** (semi / 12);
     // F# F# G A | A G F# E | D D E F# | F#. E E-
     const tune: [number, number][] = [[4, 1], [4, 1], [5, 1], [7, 1], [7, 1], [5, 1], [4, 1], [2, 1], [0, 1], [0, 1], [2, 1], [4, 1], [4, 1.5], [2, 0.5], [2, 2]];
@@ -94,15 +107,15 @@ export class AudioEngine {
       f.type = 'bandpass'; f.frequency.value = 850; f.Q.value = 1.6;
       g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.06, at + 0.12);
       g.gain.setTargetAtTime(0.0001, at + length, 0.15);
-      o.connect(f).connect(g).connect(this.master);
+      o.connect(f).connect(g).connect(this.scheduled);
       o.start(at); o.stop(at + length + 0.8);
     }
   }
 
   /** A metronome click at context time t, for calibration. */
   click(t: number, accent: boolean) {
-    inst.block(this.ctx, this.master, t, accent ? 1.4 : 0.9);
-    if (accent) inst.kick(this.ctx, this.master, t, 0.6);
+    inst.block(this.ctx, this.scheduled, t, accent ? 1.4 : 0.9);
+    if (accent) inst.kick(this.ctx, this.scheduled, t, 0.6);
   }
 
   get latencyReport() {
