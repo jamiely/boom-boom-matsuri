@@ -65,7 +65,9 @@ export class Play {
     this.settle(t, 0);
     const p = this.pending;
     if (p) {
-      if (t - p.time > CHORD) this.settlePending();
+      // A first drum the other drum never joined is dropped, not judged: the BIG stays open, so a stray roll mash just
+      // before it cannot use it up. It is missed only when its own window closes.
+      if (t - p.time > CHORD) this.pending = null;
       else if (side !== p.side) {
         this.pending = null;
         const delta = Math.abs(t - this.notes[p.note]!.time) > Math.abs(p.delta) ? t - this.notes[p.note]!.time : p.delta;
@@ -111,7 +113,7 @@ export class Play {
 
   private settle(t: number, grace: number): number[] {
     const missed: number[] = [];
-    if (this.pending && t - this.pending.time > CHORD + grace) { missed.push(this.pending.note); this.settlePending(); }
+    if (this.pending && t - this.pending.time > CHORD + grace) this.pending = null;
     for (let i = this.cursor; i < this.notes.length && this.notes[i]!.time < t; i++) {
       const n = this.notes[i]!;
       if (n.kind !== 'roll' && this.results[i] === null && i !== this.pending?.note && t - n.time > WINDOWS.bad + grace) {
@@ -144,13 +146,6 @@ export class Play {
     }
     this.judge(i, g);
     return { type: 'judged', note: i, grade: g, delta, side };
-  }
-
-  /** A BIG played with one drum is not a BIG: it is a miss. */
-  private settlePending() {
-    if (!this.pending) return;
-    this.judge(this.pending.note, 'miss');
-    this.pending = null;
   }
 
   private bonus() { return 1 + Math.min(10, Math.floor(this.combo / 10)) / 100; }

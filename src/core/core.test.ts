@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateChart, songSeconds, stepSeconds, type Note } from './chart';
-import { CHORD, LATE, Play, WINDOWS } from './play';
+import { LATE, Play, WINDOWS } from './play';
 import { SongClock, beatError, parseOffsets, tapStats } from './clock';
 import { pancakes } from '../songs/pancakes';
 import { Session } from './session';
@@ -38,7 +38,7 @@ describe('judgement windows', () => {
   it('a BIG played with one drum is a miss, and a GOOD chord pays half', () => {
     const one = new Play([{ kind: 'big', time: 1, step: 0 }]);
     one.press('left', 1);
-    one.tick(1 + CHORD + LATE + 0.01);
+    one.tick(1 + WINDOWS.bad + LATE + 0.01);
     expect(one.counts).toEqual({ great: 0, good: 0, miss: 1 });
     expect(one.score).toBe(0);
     expect(one.rank).not.toBe('FULL COMBO');
@@ -73,6 +73,12 @@ describe('judgement windows', () => {
     expect(play.press('left', 46.5)).toMatchObject({ type: 'roll' });
     expect(play.press('left', 46.98)).toMatchObject({ type: 'half', note: 1 });
     expect(play.press('right', 46.99)).toMatchObject({ type: 'chord', grade: 'great' });
+    // A last roll mash that lands inside the BIG's window does not use it up: the real chord still counts.
+    const stray = new Play(notes);
+    stray.press('left', 46.92);
+    stray.press('right', 47);
+    expect(stray.press('left', 47.01)).toMatchObject({ type: 'chord', grade: 'great' });
+    expect(stray.counts.miss).toBe(0);
     const good = new Play(notes);
     expect(good.press('left', 46.92)).toMatchObject({ type: 'half', note: 1 });
     expect(good.press('right', 46.93)).toMatchObject({ type: 'chord', grade: 'good' });
