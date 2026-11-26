@@ -1,13 +1,15 @@
-import { TIERS, songSeconds, type Side, type Tier } from './core/chart';
+import { TIERS, songSeconds, type Note, type Side, type Song, type Tier } from './core/chart';
 import { OFFSETS_KEY, SongClock, beatError, parseOffsets, tapStats, type Anchor, type Offsets } from './core/clock';
-import type { Hit } from './core/play';
+import { botInputs, type BotInput } from './core/bot';
+import type { Hit, Release } from './core/play';
 import { Session } from './core/session';
 import { AudioEngine } from './audio/engine';
 import { renderSong } from './audio/render';
 import { Juice, type Recipe, type Weight } from './juice/core';
-import { H, LANE, Stage, W, type Mascot } from './render/stage';
+import { H, HIT, Stage, W } from './render/stage';
+import { Chef, type ChefMove } from './render/chef';
 import { PALETTE as C } from './render/fx';
-import { pancakes } from './songs/pancakes';
+import { SONGS } from './songs';
 
 /** Cabinet keys (see cabinet/BoomBoomMatsuri.cfg): huge buttons F and J, start buttons C and V. */
 export const KEYS = { left: 'KeyF', right: 'KeyJ', start1: 'KeyC', start2: 'KeyV' } as const;
@@ -22,12 +24,18 @@ const RECIPES: Record<string, Partial<Record<Weight, Recipe>>> = {
 };
 const MILESTONES: [number, string, string][] = [[10, 'WOW!!', 'すごい!'], [25, 'WILD!!', 'やばい!'], [50, 'BONKERS!!', 'めちゃくちゃ!'], [100, 'FESTIVAL GOD!!!', 'かみさま!']];
 const TIER_NAMES: Record<Tier, string> = { snack: 'SNACK', lunch: 'LUNCH', feast: 'FEAST' };
-/** Stamp anchors in the gutters beside the lane, so stamps never cover the notes. */
-const GUTTER = { left: (LANE.x - LANE.width / 2) / 2, right: W - (LANE.x - LANE.width / 2) / 2 };
+/** One-button menus: a tap moves on, a hold this long (ms) picks. */
+export const HOLD_MS = 350;
+/** Judgement stamps sit under each drum target, in the stall band, so they never cover incoming notes. */
+const STAMP_Y = HIT.y + 140;
+/** Big centre stamps (flips, pops, whisk counts, combo milestones) go in the stall band too, over the chef. */
+const BIG_Y = HIT.y + 160;
+/** The chef stands on the counter under the hit line. */
+const CHEF = { x: W / 2, y: 1690, scale: 0.92 };
 
 type Screen =
   | { name: 'title' }
-  | { name: 'select'; tier: number; holdStart: number | null }
+  | { name: 'select'; pick: 'song' | 'tier'; song: number; tier: number; holdStart: number | null }
   | { name: 'play' }
   | { name: 'results'; at: number; cleared: boolean; skipped: boolean }
   | { name: 'calibrate'; step: 'audio' | 'visual'; start: number; errors: number[] }
@@ -39,20 +47,22 @@ export class Game {
   readonly juice = new Juice(RECIPES);
   screen: Screen = { name: 'title' };
   session: Session | null = null;
-  buffer: AudioBuffer | null = null;
+  readonly buffers = new Map<string, AudioBuffer>();
+  readonly chef = new Chef();
   offsets: Offsets = parseOffsets(localStorage.getItem(OFFSETS_KEY));
   readonly autoplay: boolean;
   private anchor: Anchor = { contextTime: 0, performanceTime: performance.now() };
   private held = new Set<string>();
-  private mascot: Mascot = { squash: 0, mood: 'happy', arm: 0, armAt: -1 };
-  private flashSide = 0;
-  private flashAt = 0;
-  private hitTimes = new Map<number, number>();
-  private garnish = 0;
-  private lastBeat = -1;
+  /** When each drum target last lit (ms). */
+  private lit = { left: -1e9, right: -1e9 };
   private bothStartsSince: number | null = null;
+  private botQueue: BotInput[] = [];
   private botNext = 0;
+  private pointerSides = new Map<number, Side>();
+  private lastSong = 0;
+  private lastTier = 1;
   private lastFrame = performance.now();
+  private frameDt = 0;
 
   constructor(root: HTMLElement, opts: { autoplay?: boolean } = {}) {
     this.autoplay = Boolean(opts.autoplay);
@@ -62,19 +72,25 @@ export class Game {
       this.held.delete(e.code);
       const b = BUTTON_OF[e.code];
       if (b === 'start1' || b === 'start2') this.startRelease(b);
-      else if (b && this.screen.name === 'select') this.selectRelease();
+      else if (b) this.drumUp(b, e.timeStamp);
     });
     addEventListener('blur', () => this.held.clear());
     root.addEventListener('pointerdown', e => {
       const side: Side = e.clientX < innerWidth / 2 ? 'left' : 'right';
+      this.pointerSides.set(e.pointerId, side);
       this.button(side, e.timeStamp);
     });
-    addEventListener('pointerup', () => { if (this.screen.name === 'select') this.selectRelease(); });
-    void renderSong(pancakes).then(b => { this.buffer = b; });
+    addEventListener('pointerup', e => {
+      const side = this.pointerSides.get(e.pointerId);
+      this.pointerSides.delete(e.pointerId);
+      if (side) this.drumUp(side, e.timeStamp);
+    });
+    // Render the songs one after another, so the first is playable as soon as possible.
+    void (async () => { for (const song of SONGS) this.buffers.set(song.id, await renderSong(song)); })();
     requestAnimationFrame(this.frame);
   }
 
-  get ready() { return this.buffer !== null; }
+  get ready() { return this.buffers.size === SONGS.length; }
 
   private keydown(e: KeyboardEvent) {
     if (e.code === 'KeyM') { this.audio.toggleMute(); return; }
@@ -111,20 +127,34 @@ export class Game {
       return;
     }
     const side = b as Side;
-    if (s.name === 'title') { this.screen = { name: 'select', tier: 1, holdStart: null }; this.punchMascot(side); return; }
-    if (s.name === 'select') { s.holdStart = performance.now(); this.punchMascot(side); return; }
+    const now = performance.now() / 1000;
+    if (s.name === 'title') { this.openSelect(); this.chef.act('chop', side === 'left' ? -1 : 1, now); return; }
+    if (s.name === 'select') { s.holdStart = performance.now(); this.chef.act('chop', side === 'left' ? -1 : 1, now); return; }
     if (s.name === 'results') {
       if (!s.skipped && performance.now() - s.at > 1500) { s.skipped = true; return; }
       if (s.skipped) this.retry();
       return;
     }
-    if (s.name === 'play' && this.session) {
-      this.audio.hit(side === 'left' ? 'boom' : 'pik');
-      this.punchMascot(side);
-      const t = this.session.clock.pressAt(this.anchor, stamp);
-      this.react(this.session.press(side, t), side);
-    }
+    if (s.name === 'play' && this.session) this.drum(side, this.session.clock.pressAt(this.anchor, stamp));
   }
+
+  /** A drum press at song time t during play: the live sound, the target lights, then the judge. */
+  private drum(side: Side, t: number) {
+    this.audio.hit(side === 'left' ? 'boom' : 'pik');
+    this.lit[side] = performance.now();
+    const hit = this.session!.press(side, t);
+    if (!hit) this.chef.act('chop', side === 'left' ? -1 : 1, performance.now() / 1000);
+    this.react(hit, side);
+  }
+
+  /** A drum let go: ends a simmer during play, or a menu hold. */
+  private drumUp(side: Side, stamp: number) {
+    const s = this.screen;
+    if (s.name === 'select') { this.selectRelease(); return; }
+    if (s.name === 'play' && this.session) this.released(this.session.play.release(side, this.session.clock.pressAt(this.anchor, stamp)));
+  }
+
+  private openSelect() { this.screen = { name: 'select', pick: 'song', song: this.lastSong, tier: this.lastTier, holdStart: null }; }
 
   private startDown = false;
   private startChord = false;
@@ -136,21 +166,34 @@ export class Game {
     this.startDown = false;
     if (this.startChord) { this.startChord = false; return; }
     const s = this.screen;
-    if (s.name === 'title') this.screen = { name: 'select', tier: 1, holdStart: null };
-    else if (s.name === 'select') this.startSong(TIERS[s.tier]!);
+    if (s.name === 'title') this.openSelect();
+    else if (s.name === 'select') this.pick(s);
   }
 
-  /** One-button menu: tap cycles the tier, hold 0.6 s picks it. */
+  /** One-button menu: a tap moves to the next song (or tier), a short hold picks it. */
   private selectRelease() {
     const s = this.screen;
     if (s.name !== 'select' || s.holdStart === null) return;
-    if (performance.now() - s.holdStart < 600) s.tier = (s.tier + 1) % TIERS.length;
+    if (performance.now() - s.holdStart < HOLD_MS) {
+      if (s.pick === 'song') s.song = (s.song + 1) % SONGS.length;
+      else s.tier = (s.tier + 1) % TIERS.length;
+      this.audio.hit('pik');
+    }
     s.holdStart = null;
   }
 
-  private startSong(tier: Tier) {
-    if (!this.buffer) return;
-    this.session = new Session(pancakes, tier);
+  /** Picks the highlighted song, then the highlighted tier, which starts it. */
+  private pick(s: Extract<Screen, { name: 'select' }>) {
+    s.holdStart = null;
+    this.audio.hit('boom');
+    if (s.pick === 'song') { s.pick = 'tier'; return; }
+    this.lastSong = s.song; this.lastTier = s.tier;
+    this.startSong(SONGS[s.song]!, TIERS[s.tier]!);
+  }
+
+  private startSong(song: Song, tier: Tier) {
+    if (!this.buffers.has(song.id)) return;
+    this.session = new Session(song, tier);
     this.beginPlay();
   }
 
@@ -160,32 +203,61 @@ export class Game {
   }
 
   private beginPlay() {
-    const at = this.audio.play(this.buffer!, 0.6);
-    this.session!.begin(at, this.offsets.input);
+    const session = this.session!;
+    const at = this.audio.play(this.buffers.get(session.song.id)!, 0.6);
+    session.begin(at, this.offsets.input);
     this.stage.fx.clear();
-    this.hitTimes.clear();
-    this.garnish = 0;
-    this.lastBeat = -1;
+    this.chef.reset();
+    this.lit = { left: -1e9, right: -1e9 };
+    this.botQueue = this.autoplay ? botInputs(session.play.notes) : [];
     this.botNext = 0;
-    this.mascot = { squash: 0, mood: 'happy', arm: 0, armAt: -1 };
     this.screen = { name: 'play' };
   }
 
-  private punchMascot(side: Side) {
-    this.mascot.arm = side === 'left' ? -1 : 1;
-    this.mascot.armAt = performance.now() / 1000;
-    this.mascot.squash = 1;
+  private act(move: ChefMove, side: Side | 'both') {
+    this.chef.act(move, side === 'both' ? 0 : side === 'left' ? -1 : 1, performance.now() / 1000);
+  }
+
+  private oops(side: Side | 'both', move: ChefMove = 'miss') {
+    const now = performance.now() / 1000;
+    this.audio.hit('miss');
+    this.act(move, side);
+    this.stage.fx.stamp('oops', side === 'both' ? HIT.x : HIT[side], STAMP_Y, now, '#a9b6ff', 60, undefined, 0.5);
   }
 
   private react(hit: Hit | null, side: Side) {
     if (!hit || !this.session) return;
     const now = performance.now() / 1000, play = this.session.play, fx = this.stage.fx;
-    const x = LANE.x, y = LANE.hitY, dir = { x: side === 'left' ? -1 : 1, y: 0.4 };
+    const x = HIT[side], y = HIT.y, dir = { x: side === 'left' ? -1 : 1, y: 0.4 };
     if (hit.type === 'roll') {
       this.audio.hit('roll');
-      fx.burst(x + (Math.random() - 0.5) * 120, y - 40, now, C.cream, 4, 'confetti', 380);
+      this.act('whisk', side);
+      this.chef.bowl = Math.min(1, this.chef.bowl + 0.05);
+      fx.burst(x + (Math.random() - 0.5) * 160, y - 30, now, C.cream, 4, 'confetti', 420);
       this.juice.fire('hit', 1, dir);
-      if (play.rollHits % 5 === 0) fx.stamp(`${play.rollHits}!`, GUTTER.right, y - 330, now, C.lanternHot, 76);
+      if (play.rollHits % 5 === 0) fx.stamp(`${play.rollHits}!`, HIT.x, BIG_Y, now, C.lanternHot, 84);
+      return;
+    }
+    if (hit.type === 'knead') {
+      this.audio.hit('roll');
+      this.act('knead', side);
+      this.juice.fire('hit', 1, dir);
+      fx.burst(HIT.x, y - 60, now, '#f7e3c2', 3, 'slice', 300);
+      if (hit.popped) {
+        this.audio.hit('big');
+        this.juice.fire('big', 1);
+        fx.burst(HIT.x, y - 80, now, '#e8a54b', 26, 'slice', 950);
+        fx.burst(HIT.x, y - 80, now, C.gold, 20, 'confetti', 800);
+        fx.stamp('POP!!', HIT.x, BIG_Y, now, C.lanternHot, 130, 'パン!', 0.8);
+      }
+      return;
+    }
+    if (hit.type === 'singed') {
+      this.audio.hit('miss');
+      this.act('singed', side);
+      this.juice.fire('big', 1);
+      fx.burst(x, y - 30, now, '#5b5566', 18, 'spark', 400);
+      fx.stamp('HOT!!', x, STAMP_Y, now, C.boom, 90, 'あちっ!', 0.8);
       return;
     }
     if (hit.type === 'half') {
@@ -193,44 +265,49 @@ export class Game {
       this.juice.fire('hit', 1, dir);
       return;
     }
-    if (hit.type === 'chord' && hit.grade === 'miss') {
-      this.hitTimes.set(hit.note, now);
-      this.audio.hit('miss');
-      this.mascot.mood = 'sweat';
-      fx.stamp('oops', W / 2, 300, now, '#a9b6ff', 70, undefined, 0.5);
-      return;
-    }
+    if (hit.type === 'chord' && hit.grade === 'miss') { this.oops('both'); return; }
     if (hit.type === 'chord') {
-      this.hitTimes.set(hit.note, now);
       this.audio.hit('big');
+      this.act('flip', 'both');
       this.juice.fire('big', 1);
-      this.flash(2);
-      fx.burst(x, y, now, '#f2bd62', 24, 'slice', 900);
-      fx.ring(x, y, now, C.gold, 140);
-      fx.stamp(hit.grade === 'great' ? 'SIZZLE!!' : 'FLIP!', W / 2, 300, now, C.gold, hit.grade === 'great' ? 120 : 96, 'ジュワー!');
-      this.garnish += 2;
+      this.lit = { left: performance.now(), right: performance.now() };
+      fx.burst(HIT.x, y, now, '#f2bd62', 26, 'slice', 1000);
+      fx.ring(HIT.left, y, now, C.gold, 140); fx.ring(HIT.right, y, now, C.gold, 140);
+      fx.stamp(hit.grade === 'great' ? 'SIZZLE!!' : 'FLIP!', HIT.x, BIG_Y, now, C.gold, hit.grade === 'great' ? 130 : 104, 'ジュワー!');
       this.milestone(play.combo, now);
       return;
     }
-    if (hit.type !== 'judged') return;
-    this.hitTimes.set(hit.note, now);
-    if (hit.grade === 'miss') {
-      this.audio.hit('miss');
-      this.mascot.mood = 'sweat';
-      fx.stamp('oops', side === 'left' ? GUTTER.left : GUTTER.right, y - 330, now, '#a9b6ff', 54, undefined, 0.5);
-      return;
-    }
+    if (hit.grade === 'miss') { this.oops(side); return; }
     const great = hit.grade === 'great';
-    this.flash(side === 'left' ? -1 : 1);
+    this.act(hit.type === 'simmer' ? 'simmer' : 'chop', side);
     this.juice.fire('hit', great ? 2 : 1, dir);
     const color = side === 'left' ? C.boom : C.pik;
     fx.ring(x, y, now, great ? C.gold : color);
     fx.burst(x, y, now, color, great ? 10 : 5, 'slice', great ? 650 : 420);
     if (great) fx.burst(x, y, now, C.lanternHot, 6, 'spark', 700);
-    fx.stamp(great ? 'GREAT!!' : 'GOOD!', side === 'left' ? GUTTER.left : GUTTER.right, y - 330, now, great ? C.lanternHot : C.cream, great ? 46 : 42,
-      great ? 'イイネ!' : undefined, 0.45);
-    this.garnish++;
-    this.mascot.mood = play.combo >= 25 ? 'star' : 'happy';
+    if (hit.type === 'simmer') { fx.stamp('SIMMER…', x, STAMP_Y, now, C.cream, 60, 'ぐつぐつ', 0.7); return; }
+    fx.stamp(great ? 'GREAT!!' : 'GOOD!', x, STAMP_Y, now, great ? C.lanternHot : C.cream, great ? 64 : 56, great ? 'イイネ!' : undefined, 0.45);
+    this.milestone(play.combo, now);
+  }
+
+  /** A simmer finished (held to the end, by a release or by the frame) or boiled over (let go early). */
+  private released(r: Release | null) {
+    if (!r || !this.session) return;
+    const now = performance.now() / 1000, note = this.session.play.notes[r.note] as Extract<Note, { kind: 'hold' }>;
+    if (r.type === 'boiled') {
+      this.oops(note.side);
+      this.stage.fx.burst(HIT[note.side], HIT.y - 40, now, C.cream, 14, 'spark', 500);
+      return;
+    }
+    this.simmered(r.note, now);
+  }
+
+  private simmered(i: number, now: number) {
+    const play = this.session!.play, note = play.notes[i] as Extract<Note, { kind: 'hold' }>, x = HIT[note.side];
+    this.audio.hit('hey');
+    this.juice.fire('hit', 2, { x: 0, y: 0.4 });
+    this.stage.fx.burst(x, HIT.y - 40, now, C.cream, 16, 'confetti', 600);
+    this.stage.fx.stamp('DONE!!', x, STAMP_Y, now, C.mint, 70, 'できた!', 0.7);
     this.milestone(play.combo, now);
   }
 
@@ -239,12 +316,10 @@ export class Game {
       if (combo !== n) continue;
       this.audio.hit('hey');
       this.juice.fire('milestone', 1);
-      this.stage.fx.stamp(word, W / 2, 470, now, C.pink, 130, sub, 1.1);
-      this.stage.fx.burst(W / 2, 470, now, C.mint, 40, 'confetti', 900);
+      this.stage.fx.stamp(word, W / 2, BIG_Y + 40, now, C.pink, 130, sub, 1.1);
+      this.stage.fx.burst(W / 2, BIG_Y, now, C.mint, 40, 'confetti', 900);
     }
   }
-
-  private flash(side: number) { this.flashSide = side; this.flashAt = performance.now(); }
 
   private canLeaveResults(s: Extract<Screen, { name: 'results' }>) { return performance.now() - s.at > 1500; }
 
@@ -307,11 +382,12 @@ export class Game {
   private frame = (ms: number) => {
     const dt = Math.min(0.1, (ms - this.lastFrame) / 1000);
     this.lastFrame = ms;
+    this.frameDt = dt;
     this.anchor = this.audio.anchor();
     const now = ms / 1000;
     this.juice.update(dt);
     this.stage.fx.update(dt, now);
-    this.mascot.squash *= Math.exp(-dt / 0.06);
+    this.chef.update(dt);
     const g = this.stage.g;
     g.save();
     const s = this.screen;
@@ -338,50 +414,63 @@ export class Game {
 
   private drawPlay(ms: number, now: number, s: Extract<Screen, { name: 'play' | 'results' }>) {
     const session = this.session!, play = session.play, stage = this.stage;
-    const t = this.heardTime(ms);
-    const beat = t / (60 / pancakes.bpm);
+    const song = session.song, t = this.heardTime(ms), beatLen = 60 / song.bpm, beat = t / beatLen;
     if (s.name === 'play') {
-      if (this.autoplay) this.bot(t);
-      for (const i of play.tick(t - this.offsets.input)) { this.hitTimes.set(i, now); this.mascot.mood = 'sweat'; }
-      if (t > songSeconds(pancakes) + 0.3) this.finish();
+      const judged = t - this.offsets.input;
+      if (this.autoplay) this.bot(judged);
+      for (const i of play.tick(judged)) { const n = play.notes[i]!; this.oops(n.kind === 'big' ? 'both' : 'side' in n ? n.side : 'both'); }
+      for (const i of play.simmered.splice(0)) this.simmered(i, now);
+      if (t > songSeconds(song) + 0.3) this.finish();
     }
-    if (Math.floor(beat) !== this.lastBeat && beat >= 0) { this.lastBeat = Math.floor(beat); }
+    // Continuous chef states follow the judge.
+    const active = play.notes.findIndex((n, i) => i >= play.cursor - 1 && (n.kind === 'roll' || n.kind === 'balloon') && t >= n.time && t < n.end);
+    const activeNote = active >= 0 ? play.notes[active]! : null;
+    this.chef.whisking = activeNote?.kind === 'roll';
+    if (!this.chef.whisking) this.chef.bowl = Math.max(0, this.chef.bowl - this.frameDt * 0.5);
+    this.chef.dough = activeNote?.kind === 'balloon' ? Math.min(1, (play.kneads.get(active) ?? 0) / activeNote.need) : 0;
+    this.chef.simmering = play.holding !== null;
+    this.chef.hype = play.combo >= 50 ? 3 : play.combo >= 25 ? 2 : play.combo >= 10 ? 1 : 0;
     const g = stage.g;
     g.save();
     stage.camera(this.juice);
-    stage.backdrop(Math.max(0, beat), now, 0.15);
-    const flashAge = (ms - this.flashAt) / 120;
-    stage.lane(Math.pow(1 - (Math.max(0, beat) % 1), 4), flashAge < 1 ? this.flashSide : 0);
+    stage.backdrop(Math.max(0, beat), now, 0.25);
     const tv = t + this.offsets.visual;
-    stage.notes(play.notes.map((note, i) => ({ note, result: play.results[i] ?? null, hitAt: this.hitTimes.get(i) })), tv, now);
-    stage.dish(Math.floor(this.garnish / 3), Math.min(3, Math.floor(play.maxCombo / 25)), Math.min(1, this.garnish / 300));
-    stage.mascot(this.mascot, now, Math.max(0, beat));
+    stage.highway(tv, beatLen, { left: (performance.now() - this.lit.left) / 160, right: (performance.now() - this.lit.right) / 160 });
+    stage.notes(play.notes.map((note, i) => ({
+      note, result: play.results[i] ?? null, holding: play.holding?.note === i,
+      progress: note.kind === 'balloon' ? (play.kneads.get(i) ?? 0) / note.need : undefined, popped: play.popped.has(i), singed: play.singed.has(i),
+    })), tv, now);
+    stage.counter(Math.max(0, beat));
+    const judgedSoFar = play.counts.great + play.counts.good;
+    stage.dish(song.id, judgedSoFar / Math.max(1, play.judgedCount), Math.min(3, Math.floor(play.maxCombo / 25)), now);
+    this.chef.draw(g, CHEF.x, CHEF.y, CHEF.scale, now, Math.max(0, beat));
     stage.effects(now);
     g.restore();
-    this.drawHud(play.score, play.combo, play.gauge, session.tier);
-    if (t < 0.9 && s.name === 'play') {
-      const n = Math.ceil((0.9 - t) / 0.45);
-      stage.label(t < 0 ? 'READY?' : n > 1 ? 'GET SET' : 'COOK!', W / 2, 700, 120, C.lanternHot, -0.05);
+    this.drawHud(play.score, play.combo, play.gauge, session);
+    if (t < 2 * 4 * beatLen && s.name === 'play') {
+      const left = 8 - Math.floor(Math.max(0, beat));
+      stage.label(t < 0 ? 'READY?' : left > 2 ? 'GET SET' : 'COOK!', W / 2, 620, 130, C.lanternHot, -0.05);
     }
     if (s.name === 'results') this.drawResults(ms, now, s);
   }
 
-  private drawHud(score: number, combo: number, gauge: number, tier: Tier) {
+  private drawHud(score: number, combo: number, gauge: number, session: Session) {
     const st = this.stage, g = st.g;
     g.fillStyle = 'rgba(43,21,51,0.75)'; g.fillRect(0, 0, W, 150);
-    st.label(Math.round(score).toLocaleString('en-US'), 40, 62, 64, C.cream, 0, 'left');
-    st.label(TIER_NAMES[tier], W - 40, 50, 34, C.mint, 0, 'right');
-    st.label('FLIP FLOP PANCAKES', W - 40, 100, 26, C.lanternHot, 0, 'right');
+    st.label(Math.round(score).toLocaleString('en-US'), 40, 62, 64, C.cream, 0, 'left', 460);
+    st.label(TIER_NAMES[session.tier], W - 40, 50, 34, C.mint, 0, 'right');
+    st.label(session.song.title.toUpperCase(), W - 40, 92, 26, C.lanternHot, 0, 'right', 480);
     // Order-ticket gauge
     g.fillStyle = C.ink; g.beginPath(); g.roundRect(40, 116, W - 80, 26, 13); g.fill();
     g.fillStyle = gauge >= 0.7 ? C.lanternHot : C.boom; g.beginPath(); g.roundRect(44, 120, Math.max(18, (W - 88) * gauge), 18, 9); g.fill();
     g.fillStyle = C.cream; g.fillRect(40 + (W - 80) * 0.7, 108, 6, 42);
     if (combo >= 3) {
-      st.label(`${combo}`, GUTTER.left, LANE.hitY - 40, combo >= 100 ? 70 : 92, C.lanternHot, -0.08);
-      st.label('COMBO', GUTTER.left, LANE.hitY + 30, 30, C.cream, -0.08);
+      const pop = 1 + Math.max(0, 1 - (performance.now() - Math.max(this.lit.left, this.lit.right)) / 120) * 0.15;
+      g.save(); g.translate(150, 300); g.scale(pop, pop);
+      st.label(`${combo}`, 0, 0, 96, combo >= 50 ? C.pink : C.lanternHot, -0.08, 'center', 260);
+      st.label('COMBO', 0, 68, 32, C.cream, -0.08);
+      g.restore();
     }
-    st.label('◀ BOOM', 80, 1655, 30, C.boom, 0, 'left');
-    st.label('PIK ▶', W - 80, 1655, 30, C.pik, 0, 'right');
   }
 
   private drawResults(ms: number, now: number, s: Extract<Screen, { name: 'results' }>) {
@@ -394,7 +483,7 @@ export class Game {
     st.effects(now);
     const pop = Math.min(1, age / 0.35);
     g.save(); g.translate(W / 2, 360); g.scale(0.4 + pop * 0.6 + Math.sin(age * 5) * 0.03, 0.4 + pop * 0.6);
-    st.label(s.cleared ? 'DELICIOUS!!' : 'A BIT BURNT!', 0, 0, s.cleared ? 128 : 108, s.cleared ? C.lanternHot : '#a9b6ff', -0.07);
+    st.label(s.cleared ? 'DELICIOUS!!' : 'A BIT BURNT!', 0, 0, s.cleared ? 150 : 120, s.cleared ? C.lanternHot : '#a9b6ff', -0.07);
     st.label(s.cleared ? 'おいしい!  ORDER UP!' : 'もういっかい!', 0, 110, 44, C.cream, -0.07);
     g.restore();
     // Tally counts up line by line; a drum press skips straight to the end.
@@ -402,60 +491,77 @@ export class Game {
       ['GREAT', play.counts.great, C.lanternHot], ['GOOD', play.counts.good, C.cream], ['MISS', play.counts.miss, '#a9b6ff'],
       ['MAX COMBO', play.maxCombo, C.mint], ['WHISKS', play.rollHits, C.gold],
     ];
+    if (play.popped.size) lines.push(['LOAVES', play.popped.size, C.cream]);
     lines.forEach(([name, value, color], i) => {
       const u = s.skipped ? 1 : Math.max(0, Math.min(1, (age - 0.6 - i * 0.35) / 0.4));
       if (u <= 0) return;
-      st.label(name, 220, 640 + i * 90, 46, color, 0, 'left');
-      st.label(`${Math.round(value * u)}`, W - 220, 640 + i * 90, 52, color, 0, 'right');
+      st.label(name, 200, 600 + i * 80, 46, color, 0, 'left', 420);
+      st.label(`${Math.round(value * u)}`, W - 200, 600 + i * 80, 52, color, 0, 'right', 240);
     });
     const su = s.skipped ? 1 : Math.max(0, Math.min(1, (age - 2.4) / 0.8));
-    if (su > 0) st.label(Math.round(play.score * su).toLocaleString('en-US'), W / 2, 1140, 96, C.cream);
+    if (su > 0) st.label(Math.round(play.score * su).toLocaleString('en-US'), W / 2, 1150, 110, C.cream);
     if (su >= 1) {
       const r = play.rank;
-      st.label(r, W / 2, 1290, r.length > 2 ? 90 : 160, r === 'C' ? '#a9b6ff' : C.gold, -0.1);
+      st.label(r, W / 2, 1310, r.length > 2 ? 110 : 170, r === 'C' ? '#a9b6ff' : C.gold, -0.1);
     }
     if (age > 1.5) st.label(s.skipped ? 'DRUM: COOK AGAIN   START: MENU' : 'DRUM: SKIP', W / 2, 1560, 34, C.cream);
     if (!s.skipped && age > 4) s.skipped = true;
   }
 
   private drawTitle(now: number, s: Extract<Screen, { name: 'title' | 'select' }>) {
-    const st = this.stage, beat = now * 2;
-    st.backdrop(beat, now, 0);
-    st.mascot(this.mascot, now, beat);
+    const st = this.stage, g = st.g, beat = now * 2;
+    st.backdrop(beat, now, s.name === 'select' ? 0.35 : 0);
+    st.counter(beat);
+    this.chef.draw(g, CHEF.x, CHEF.y, CHEF.scale, now, beat);
     const wob = Math.sin(now * 3) * 0.04;
-    st.label('BOOM BOOM', W / 2, 430, 118, C.boom, -0.06 + wob);
-    st.label('MATSURI', W / 2, 590, 150, C.lanternHot, 0.04 - wob);
-    st.label('ドンドコ屋台!', W / 2, 720, 50, C.cream, -0.03);
-    if (!this.ready) { st.label('COOKING THE SONG…', W / 2, 1000, 44, C.cream); return; }
     if (s.name === 'title') {
+      st.label('BOOM BOOM', W / 2, 430, 140, C.boom, -0.06 + wob);
+      st.label('MATSURI', W / 2, 600, 170, C.lanternHot, 0.04 - wob);
+      st.label('ドンドコ屋台!', W / 2, 740, 54, C.cream, -0.03);
+      if (!this.buffers.has(SONGS[0]!.id)) { st.label('COOKING…', W / 2, 1000, 50, C.cream); return; }
       const p = 0.9 + Math.sin(now * 6) * 0.08;
-      st.g.save(); st.g.translate(W / 2, 1000); st.g.scale(p, p);
-      st.label('BANG A DRUM TO COOK!', 0, 0, 62, C.cream);
-      st.g.restore();
-      st.label('◀ BOOM     PIK ▶', W / 2, 1100, 44, C.mint);
+      g.save(); g.translate(W / 2, 1000); g.scale(p, p);
+      st.label('BANG A DRUM TO COOK!', 0, 0, 70, C.cream);
+      g.restore();
       return;
     }
-    st.label('PICK YOUR ORDER', W / 2, 870, 54, C.cream);
-    TIERS.forEach((tier, i) => {
-      const on = i === s.tier, y = 980 + i * 110;
-      if (on) { st.g.fillStyle = C.ink; st.g.beginPath(); st.g.roundRect(W / 2 - 260, y - 48, 520, 96, 24); st.g.fill(); }
-      st.label(TIER_NAMES[tier], W / 2, y, on ? 76 : 54, on ? C.lanternHot : 'rgba(255,241,214,0.6)');
+    // Song select: a stack of recipe cards; then the tier for the picked song.
+    st.label(s.pick === 'song' ? 'PICK A RECIPE' : 'HOW HUNGRY?', W / 2, 150, 90, C.lanternHot, -0.03);
+    SONGS.forEach((song, i) => {
+      const on = i === s.song, y = 300 + i * 150, ready = this.buffers.has(song.id);
+      if (s.pick === 'tier' && !on) return;
+      const cy = s.pick === 'tier' ? 330 : y;
+      const bounce = on ? Math.abs(Math.sin(now * 5)) * 6 : 0;
+      g.save(); g.translate(W / 2, cy - bounce);
+      g.fillStyle = on ? C.cream : 'rgba(255,241,214,0.25)'; g.strokeStyle = C.ink; g.lineWidth = 10;
+      g.beginPath(); g.roundRect(-440, -62, 880, 124, 28); g.fill(); g.stroke();
+      if (on) { g.fillStyle = C.boom; g.beginPath(); g.roundRect(-440, -62, 26, 124, [28, 0, 0, 28]); g.fill(); }
+      g.restore();
+      st.label(song.title.toUpperCase(), W / 2 - 380, cy - bounce - 14, on ? 50 : 42, on ? C.lanternHot : 'rgba(255,241,214,0.75)', 0, 'left', 720);
+      st.label(ready ? `${song.bpm} BPM · ${song.dish.toUpperCase()}` : 'COOKING…', W / 2 - 380, cy - bounce + 34, 26, on ? C.violet : 'rgba(255,241,214,0.6)', 0, 'left', 720);
     });
-    const hold = s.holdStart === null ? 0 : Math.min(1, (performance.now() - s.holdStart) / 600);
-    if (hold > 0) {
-      st.g.strokeStyle = C.lanternHot; st.g.lineWidth = 14;
-      st.g.beginPath(); st.g.arc(W / 2, 1360, 50, -Math.PI / 2, -Math.PI / 2 + hold * Math.PI * 2); st.g.stroke();
-      if (hold >= 1) { s.holdStart = null; this.startSong(TIERS[s.tier]!); return; }
+    if (s.pick === 'tier') {
+      TIERS.forEach((tier, i) => {
+        const on = i === s.tier, y = 560 + i * 130;
+        if (on) { g.fillStyle = C.ink; g.beginPath(); g.roundRect(W / 2 - 280, y - 54, 560, 108, 26); g.fill(); }
+        st.label(TIER_NAMES[tier], W / 2, y, on ? 86 : 58, on ? C.lanternHot : 'rgba(255,241,214,0.6)');
+      });
     }
-    st.label('TAP: NEXT   HOLD: COOK!', W / 2, 1440, 38, C.mint);
+    const hold = s.holdStart === null ? 0 : Math.min(1, (performance.now() - s.holdStart) / HOLD_MS);
+    if (hold > 0) {
+      g.strokeStyle = C.lanternHot; g.lineWidth = 16;
+      g.beginPath(); g.arc(W / 2, 1000, 56, -Math.PI / 2, -Math.PI / 2 + hold * Math.PI * 2); g.stroke();
+      if (hold >= 1) { this.pick(s); return; }
+    }
+    st.label(s.pick === 'song' ? 'TAP: NEXT   HOLD: PICK' : 'TAP: NEXT   HOLD: COOK!', W / 2, 1100, 44, C.mint);
   }
 
   private drawCalibrate(now: number, s: Extract<Screen, { name: 'calibrate' }>) {
     const st = this.stage, g = st.g, P = Game.PERIOD;
     const heard = new SongClock(s.start, 0).heardAt(this.anchor, performance.now());
     g.fillStyle = C.night; g.fillRect(0, 0, W, H);
-    st.label('KITCHEN CHECK', W / 2, 140, 84, C.lanternHot);
-    st.label(s.step === 'audio' ? '1 · TAP ON THE CLICK' : '2 · LINE UP THE PICTURE', W / 2, 250, 48, C.cream);
+    st.label('KITCHEN CHECK', W / 2, 70, 84, C.lanternHot);
+    st.label(s.step === 'audio' ? '1 · TAP ON THE CLICK' : '2 · LINE UP THE PICTURE', W / 2, 150, 48, C.cream);
     if (s.step === 'audio') {
       // A lantern bounces to the click.
       const phase = ((heard % P) + P) % P / P, bounce = Math.abs(Math.cos(phase * Math.PI));
@@ -472,22 +578,18 @@ export class Game {
       }
       if (heard > 20 * P && n < 16) s.start = this.scheduleClicks();
     } else {
-      // Notes scroll to the circle on the click; nudge until they land exactly as it sounds.
-      const x = W / 2, y = 1000, tv = heard + this.offsets.visual;
-      g.strokeStyle = C.cream; g.lineWidth = 10; g.beginPath(); g.arc(x, y, 80, 0, 7); g.stroke();
-      for (let k = Math.floor(tv / P) - 1; k < Math.floor(tv / P) + 6; k++) {
-        const ny = y - (k * P - tv) * LANE.speed;
-        if (k < 0 || ny > y + 200) continue;
-        g.fillStyle = k % 2 ? C.pik : C.boom; g.strokeStyle = C.ink; g.lineWidth = 8;
-        g.beginPath(); g.arc(x, ny, 60, 0, 7); g.fill(); g.stroke();
-      }
+      // Notes come down the same highway as in a song and cross the hit line on the click; nudge until they land
+      // exactly as it sounds.
+      const tv = heard + this.offsets.visual, notes: Note[] = [];
+      for (let k = 4; k < 20; k++) notes.push({ kind: 'tap', side: k % 2 ? 'right' : 'left', time: k * P, step: 0 });
+      st.highway(tv, P, { left: 9, right: 9 });
+      st.notes(notes.map(note => ({ note, result: null })), tv, now);
       if (heard > 18 * P) s.start = this.scheduleClicks();
-      st.label(`PICTURE OFFSET ${ms(this.offsets.visual)}`, W / 2, 1320, 56, C.lanternHot);
-      st.label('◀ −5 ms   +5 ms ▶   START: SAVE', W / 2, 1420, 38, C.cream);
+      st.label(`PICTURE OFFSET ${ms(this.offsets.visual)}`, W / 2, 1400, 56, C.lanternHot);
+      st.label('◀ −5 ms   +5 ms ▶   START: SAVE', W / 2, 1490, 38, C.cream);
     }
     const lat = this.audio.latencyReport;
     st.label(`audio base ${Math.round(lat.base * 1000)} ms · output ${Math.round(lat.output * 1000)} ms · ${lat.rate} Hz`, W / 2, 1600, 26, 'rgba(255,241,214,0.6)');
-    void now;
   }
 
   private drawButtons(ms: number, s: Extract<Screen, { name: 'buttons' }>) {
@@ -513,18 +615,10 @@ export class Game {
   /** Attract and screenshot helper: presses every note perfectly through the real judge. */
   private bot(t: number) {
     const play = this.session!.play;
-    while (this.botNext < play.notes.length) {
-      const n = play.notes[this.botNext]!;
-      if (n.time > t) break;
-      if (n.kind === 'tap') { this.audio.hit(n.side === 'left' ? 'boom' : 'pik'); this.punchMascot(n.side); this.react(play.press(n.side, n.time), n.side); }
-      else if (n.kind === 'big') {
-        this.punchMascot('left');
-        this.react(play.press('left', n.time), 'left');
-        this.react(play.press('right', n.time + 0.01), 'right');
-      } else if (n.kind === 'roll') {
-        for (let k = n.time; k < n.end; k += 0.06) { const side: Side = Math.round(k / 0.06) % 2 ? 'left' : 'right'; this.react(play.press(side, k), side); }
-      }
-      this.botNext++;
+    while (this.botNext < this.botQueue.length && this.botQueue[this.botNext]!.time <= t) {
+      const input = this.botQueue[this.botNext++]!;
+      if (input.down) this.drum(input.side, input.time);
+      else this.released(play.release(input.side, input.time));
     }
   }
 }

@@ -2,13 +2,14 @@ import type { Note } from '../core/chart';
 import type { Grade } from '../core/play';
 import type { Juice } from '../juice/core';
 import { Effects, PALETTE as C, easeOutBack } from './fx';
+import { FAR, HIGHWAY, LANE_X, NEAR, project, yOf } from './projection';
 
 export const W = 1050, H = 1680;
-export const LANE = { x: 525, width: 400, hitY: 1210, speed: 560 };
+/** Where the hit line and the drum targets are, for effects anchored to them. */
+export const HIT = { y: HIGHWAY.hitY, left: HIGHWAY.cx + LANE_X.left, right: HIGHWAY.cx + LANE_X.right, x: HIGHWAY.cx };
 const FONT = "'Dela Gothic One', 'Arial Black', 'Hiragino Sans', sans-serif";
 
-export interface NoteView { note: Note; result: Grade | null; hitAt?: number }
-export interface Mascot { squash: number; mood: 'happy' | 'sweat' | 'star'; arm: -1 | 0 | 1; armAt: number }
+export interface NoteView { note: Note; result: Grade | null; holding?: boolean; progress?: number; popped?: boolean; singed?: boolean }
 
 /** Plain-but-juicy Canvas 2D stage for the 1050×1680 portrait screen. */
 export class Stage {
@@ -79,82 +80,210 @@ export class Stage {
     if (dim > 0) { g.fillStyle = `rgba(43,21,51,${dim})`; g.fillRect(0, 0, W, H); }
   }
 
-  /** The cream paper lane with its hit circle. */
-  lane(pulse: number, flashSide: number) {
-    const g = this.g, { x, width, hitY } = LANE, left = x - width / 2;
-    g.fillStyle = 'rgba(43,21,51,0.35)'; g.fillRect(left - 40, 0, width + 80, H);
-    g.fillStyle = C.cream; g.strokeStyle = C.ink; g.lineWidth = 10;
-    g.beginPath(); g.roundRect(left, -20, width, hitY + 140, 30); g.fill(); g.stroke();
-    // Paper fibres
-    g.strokeStyle = 'rgba(43,21,51,0.06)'; g.lineWidth = 3;
-    for (let y = 40; y < hitY + 100; y += 56) { g.beginPath(); g.moveTo(left + 20, y); g.lineTo(left + width - 20, y + 6); g.stroke(); }
-    // Side guides: BOOM half and PIK half
-    g.fillStyle = 'rgba(255,79,94,0.08)'; g.fillRect(left + 5, 0, width / 2 - 5, hitY + 115);
-    g.fillStyle = 'rgba(39,195,201,0.08)'; g.fillRect(x, 0, width / 2 - 5, hitY + 115);
-    const r = 78 + pulse * 8;
-    if (flashSide) {
-      g.fillStyle = flashSide < 0 ? 'rgba(255,79,94,0.35)' : flashSide > 1 ? 'rgba(242,201,76,0.45)' : 'rgba(39,195,201,0.35)';
-      g.beginPath(); g.arc(x, hitY, r + 30, 0, 7); g.fill();
+  /**
+   * The highway: a cream paper strip in perspective, BOOM lane on the left and PIK lane on the right, beat lines
+   * scrolling toward the two drum targets on the hit line. `t` is the visual song time, `beatLen` seconds per beat.
+   */
+  highway(t: number, beatLen: number, flash: { left: number; right: number }) {
+    const g = this.g, half = HIGHWAY.width / 2, cx = HIGHWAY.cx;
+    const far = { y: yOf(FAR), w: half * FAR }, near = { y: yOf(NEAR), w: half * NEAR };
+    const strip = (from: number, to: number) => {
+      g.beginPath();
+      g.moveTo(cx + from * far.w, far.y); g.lineTo(cx + to * far.w, far.y);
+      g.lineTo(cx + to * near.w, near.y); g.lineTo(cx + from * near.w, near.y); g.closePath();
+    };
+    // Shadow and paper
+    g.fillStyle = 'rgba(43,21,51,0.45)'; g.beginPath();
+    g.moveTo(cx - far.w - 30, far.y); g.lineTo(cx + far.w + 30, far.y); g.lineTo(cx + near.w + 50, near.y + 20); g.lineTo(cx - near.w - 50, near.y + 20); g.fill();
+    const paper = g.createLinearGradient(0, far.y, 0, near.y);
+    paper.addColorStop(0, '#6b4a8a'); paper.addColorStop(0.35, '#e9d6c0'); paper.addColorStop(1, C.cream);
+    g.fillStyle = paper; strip(-1, 1); g.fill();
+    // Lane tints, so a note's side is clear even far away
+    g.fillStyle = 'rgba(255,79,94,0.13)'; strip(-1, 0); g.fill();
+    g.fillStyle = 'rgba(39,195,201,0.13)'; strip(0, 1); g.fill();
+    // Beat lines: bar lines thick, beats thin
+    const first = Math.ceil((t - 0.3) / beatLen);
+    for (let k = first; k * beatLen - t < HIGHWAY.look; k++) {
+      const p = project(k * beatLen - t), w = half * p.s;
+      if (p.y > near.y) continue;
+      g.strokeStyle = k % 4 === 0 ? 'rgba(43,21,51,0.35)' : 'rgba(43,21,51,0.14)';
+      g.lineWidth = (k % 4 === 0 ? 7 : 4) * p.s;
+      g.beginPath(); g.moveTo(cx - w, p.y); g.lineTo(cx + w, p.y); g.stroke();
     }
-    g.lineWidth = 10; g.strokeStyle = C.ink;
-    g.beginPath(); g.arc(x, hitY, r, 0, 7); g.stroke();
-    g.lineWidth = 5; g.strokeStyle = C.gold;
-    g.beginPath(); g.arc(x, hitY, r - 12, 0, 7); g.stroke();
-    g.setLineDash([12, 12]); g.strokeStyle = 'rgba(43,21,51,0.35)'; g.lineWidth = 4;
-    g.beginPath(); g.moveTo(left + 10, hitY); g.lineTo(x - r - 6, hitY); g.moveTo(x + r + 6, hitY); g.lineTo(left + width - 10, hitY); g.stroke();
-    g.setLineDash([]);
+    // Lane divider and rails
+    g.strokeStyle = 'rgba(43,21,51,0.3)'; g.lineWidth = 4; g.setLineDash([18, 14]);
+    g.beginPath(); g.moveTo(cx, far.y); g.lineTo(cx, near.y); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = C.ink; g.lineWidth = 10; strip(-1, 1); g.stroke();
+    // Far end fades into the night
+    const fade = g.createLinearGradient(0, far.y - 4, 0, far.y + 130);
+    fade.addColorStop(0, 'rgba(42,36,112,1)'); fade.addColorStop(1, 'rgba(42,36,112,0)');
+    g.fillStyle = fade; g.fillRect(cx - far.w - 40, far.y - 6, far.w * 2 + 80, 140);
+    // Hit line and the two drum targets
+    const y = HIGHWAY.hitY;
+    g.strokeStyle = C.ink; g.lineWidth = 14; g.beginPath(); g.moveTo(cx - half, y); g.lineTo(cx + half, y); g.stroke();
+    g.strokeStyle = C.gold; g.lineWidth = 6; g.beginPath(); g.moveTo(cx - half + 8, y); g.lineTo(cx + half - 8, y); g.stroke();
+    for (const side of ['left', 'right'] as const) {
+      const x = cx + LANE_X[side], color = side === 'left' ? C.boom : C.pik, f = Math.max(0, 1 - flash[side]);
+      const pulse = Math.pow(1 - ((t / beatLen) % 1 + 1) % 1, 4);
+      if (f > 0) {
+        g.fillStyle = color; g.globalAlpha = 0.5 * f;
+        g.beginPath(); g.ellipse(x, y, 150 + 40 * (1 - f), 70 + 20 * (1 - f), 0, 0, 7); g.fill(); g.globalAlpha = 1;
+        // A light beam up the lane
+        const beam = g.createLinearGradient(0, y, 0, y - 500);
+        beam.addColorStop(0, color); beam.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = beam; g.globalAlpha = 0.35 * f; g.fillRect(x - 110, y - 500, 220, 500); g.globalAlpha = 1;
+      }
+      const r = 92 + pulse * 6 - f * 8;
+      g.fillStyle = 'rgba(43,21,51,0.18)'; g.beginPath(); g.ellipse(x, y, r, r * 0.42, 0, 0, 7); g.fill();
+      g.lineWidth = 12; g.strokeStyle = C.ink; g.beginPath(); g.ellipse(x, y, r, r * 0.42, 0, 0, 7); g.stroke();
+      g.lineWidth = 7; g.strokeStyle = color; g.beginPath(); g.ellipse(x, y, r - 10, r * 0.42 - 6, 0, 0, 7); g.stroke();
+    }
   }
 
-  /** Notes, drawn from the far end so near notes sit on top. `t` is the visual song time. */
+  /** Notes on the highway, drawn far to near so near notes sit on top. `t` is the visual song time. */
   notes(views: NoteView[], t: number, now: number) {
-    const { x, hitY, speed } = LANE;
     for (let i = views.length - 1; i >= 0; i--) {
-      const { note, result, hitAt } = views[i]!;
-      const y = hitY - (note.time - t) * speed;
-      if (note.kind === 'roll') {
-        const yEnd = hitY - (note.end - t) * speed;
-        if (y < -100 || yEnd > H) continue;
-        this.roll(x, Math.min(y, hitY + 10), yEnd, now);
+      const v = views[i]!, { note, result } = v, dt = note.time - t;
+      const end = 'end' in note ? note.end - t : dt;
+      if (dt > HIGHWAY.look || end < -0.3) continue;
+      if (note.kind === 'roll') { this.whiskBand(Math.max(0, dt), end, now); continue; }
+      if (note.kind === 'balloon') {
+        if (v.popped || end < 0) continue;
+        this.dough(Math.max(0, dt), end, v.progress ?? 0, now);
         continue;
       }
+      if (note.kind === 'hold') {
+        if (result !== null && result !== 'miss') continue;
+        this.simmerBand(note.side, v.holding ? 0 : dt, end, result === 'miss', now);
+        continue;
+      }
+      if (note.kind === 'hotpan') { this.hotPan(note.side, dt, Boolean(v.singed), now); continue; }
       if (result !== null && result !== 'miss') continue;
-      if (y < -120 || y > H + 120) continue;
-      const big = note.kind === 'big';
-      const side = note.kind === 'tap' ? (note.side === 'left' ? -1 : 1) : 0;
-      const nx = x + side * 52 + (result === 'miss' ? Math.sin(now * 30) * 6 : 0);
-      const near = Math.max(0, 1 - Math.abs(note.time - t) / 0.6);
-      const color = big ? C.gold : side < 0 ? C.boom : C.pik;
-      this.bubble(nx, y, big ? 92 : 62, color, result === 'miss' ? 'dizzy' : near > 0.6 ? 'excited' : 'happy', side, big, hitAt);
+      if (dt < -0.3) continue;
+      const miss = result === 'miss', near = Math.max(0, 1 - Math.abs(dt) / 0.5);
+      const mood = miss ? 'dizzy' : near > 0.5 ? 'excited' : 'happy';
+      if (note.kind === 'big') {
+        const p = project(dt);
+        this.pancake(p.x + (miss ? Math.sin(now * 30) * 6 : 0), p.y, p.s, mood, now);
+        continue;
+      }
+      const p = project(dt, LANE_X[note.side]);
+      const side = note.side === 'left' ? -1 : 1;
+      this.bubble(p.x + (miss ? Math.sin(now * 30) * 6 * p.s : 0), p.y, 74 * p.s, side < 0 ? C.boom : C.pik, mood, side, p.s);
     }
   }
 
-  private bubble(x: number, y: number, r: number, color: string, mood: 'happy' | 'excited' | 'dizzy', side: number, big: boolean, _hitAt?: number) {
+  /** A chop note: a round veggie bubble with a face, flattened onto the highway a little, with a side tab. */
+  private bubble(x: number, y: number, r: number, color: string, mood: 'happy' | 'excited' | 'dizzy', side: number, s: number) {
     const g = this.g;
     g.save(); g.translate(x, y);
     // Side tab, so colour is never the only cue
-    if (side) {
-      g.fillStyle = C.ink;
-      g.beginPath(); g.moveTo(side * (r + 30), 0); g.lineTo(side * (r - 4), -22); g.lineTo(side * (r - 4), 22); g.closePath(); g.fill();
-    }
-    g.fillStyle = 'rgba(43,21,51,0.25)'; g.beginPath(); g.ellipse(6, 10, r, r, 0, 0, 7); g.fill();
-    g.fillStyle = color; g.strokeStyle = C.ink; g.lineWidth = big ? 12 : 9;
-    g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); g.stroke();
-    if (big) { g.strokeStyle = C.cream; g.lineWidth = 6; g.beginPath(); g.arc(0, 0, r - 16, 0, 7); g.stroke(); }
+    g.fillStyle = C.ink;
+    g.beginPath(); g.moveTo(side * (r + 34 * s), 0); g.lineTo(side * (r - 4), -24 * s); g.lineTo(side * (r - 4), 24 * s); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(43,21,51,0.3)'; g.beginPath(); g.ellipse(0, r * 0.55, r * 1.05, r * 0.4, 0, 0, 7); g.fill();
+    g.fillStyle = color; g.strokeStyle = C.ink; g.lineWidth = Math.max(3, 10 * s);
+    g.beginPath(); g.ellipse(0, 0, r, r * 0.9, 0, 0, 7); g.fill(); g.stroke();
     g.fillStyle = 'rgba(255,255,255,0.45)'; g.beginPath(); g.ellipse(-r * 0.35, -r * 0.42, r * 0.28, r * 0.16, -0.5, 0, 7); g.fill();
     g.restore();
     this.face(x, y + r * 0.08, r * 0.62, null, mood, 0);
-    if (big) this.label('FLIP!', x, y + r + 34, 30, C.gold);
   }
 
-  private roll(x: number, yHead: number, yTail: number, now: number) {
-    const g = this.g, r = 56;
-    g.fillStyle = C.lanternHot; g.strokeStyle = C.ink; g.lineWidth = 9;
-    g.beginPath(); g.roundRect(x - r, yTail - r, r * 2, Math.max(r * 2, yHead - yTail + r * 2), r); g.fill(); g.stroke();
-    g.strokeStyle = 'rgba(255,241,214,0.8)'; g.lineWidth = 6;
-    for (let y = yTail; y < yHead; y += 46) { g.beginPath(); g.arc(x + Math.sin(now * 12 + y) * 8, y, 18, 0.3, 2.8); g.stroke(); }
-    this.face(x, yHead, r * 0.6, null, 'excited', 0);
-    this.label('WHISK!!', x, yHead - r - 26, 34, C.lanternHot);
+  /** A BIG note: a giant gold pancake spanning both lanes; both drums together flip it. */
+  private pancake(x: number, y: number, s: number, mood: 'happy' | 'excited' | 'dizzy', now: number) {
+    const g = this.g, rx = 330 * s, ry = 70 * s;
+    g.save(); g.translate(x, y);
+    g.fillStyle = 'rgba(43,21,51,0.3)'; g.beginPath(); g.ellipse(0, ry * 0.7, rx * 1.04, ry * 0.8, 0, 0, 7); g.fill();
+    g.fillStyle = '#c9822f'; g.strokeStyle = C.ink; g.lineWidth = Math.max(3, 11 * s);
+    g.beginPath(); g.ellipse(0, ry * 0.25, rx, ry, 0, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = C.gold; g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, 7); g.fill(); g.stroke();
+    g.strokeStyle = C.cream; g.lineWidth = Math.max(2, 6 * s); g.beginPath(); g.ellipse(0, 0, rx - 18 * s, ry - 12 * s, 0, 0, 7); g.stroke();
+    // Butter pat that wobbles
+    g.fillStyle = '#ffe27a'; g.strokeStyle = C.ink; g.lineWidth = Math.max(2, 5 * s);
+    g.save(); g.rotate(Math.sin(now * 8) * 0.1); g.beginPath(); g.roundRect(-34 * s, -26 * s, 68 * s, 34 * s, 6 * s); g.fill(); g.stroke(); g.restore();
+    g.restore();
+    for (const side of [-1, 1]) this.face(x + side * rx * 0.55, y, 44 * s, null, mood, 0);
+    if (s > 0.35) this.label('FLIP!', x, y - ry - 30 * s, 54 * s, C.gold);
   }
+
+  /** A whisk roll: a cream band across both lanes from head to tail; mash either drum. */
+  private whiskBand(head: number, tail: number, now: number) {
+    const g = this.g, w = 400;
+    const a = project(head), b = project(Math.min(tail, HIGHWAY.look));
+    g.fillStyle = C.lanternHot; g.strokeStyle = C.ink; g.lineWidth = 9;
+    g.beginPath(); g.moveTo(a.x - w * a.s, a.y); g.lineTo(b.x - w * b.s, b.y); g.lineTo(b.x + w * b.s, b.y); g.lineTo(a.x + w * a.s, a.y); g.closePath(); g.fill(); g.stroke();
+    // Cream swirls scrolling along it
+    g.strokeStyle = 'rgba(255,241,214,0.9)';
+    for (let k = 0; k < 12; k++) {
+      const u = ((k / 12 + now * 0.6) % 1), d = head + (Math.min(tail, HIGHWAY.look) - head) * u, p = project(d);
+      g.lineWidth = 7 * p.s;
+      g.beginPath(); g.ellipse(p.x + Math.sin(now * 10 + k) * 120 * p.s, p.y, 40 * p.s, 14 * p.s, 0, 0.3, 2.8); g.stroke();
+    }
+    this.face(a.x, a.y - 4, 50 * a.s, C.cream, 'excited', 0);
+    if (a.s > 0.3) this.label('WHISK!!', a.x, a.y - 80 * a.s, 64 * a.s, C.lanternHot);
+  }
+
+  /** A knead balloon: a dough ball that waits on the hit line and puffs up with every press. */
+  private dough(head: number, tail: number, progress: number, now: number) {
+    const g = this.g, a = project(head), b = project(Math.min(tail, HIGHWAY.look));
+    g.strokeStyle = 'rgba(43,21,51,0.35)'; g.lineWidth = 10 * a.s; g.setLineDash([16, 12]);
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
+    const r = (80 + progress * 70) * a.s, wob = Math.sin(now * 14) * 0.06 * progress;
+    g.save(); g.translate(a.x, a.y - r * 0.4); g.scale(1 + wob, 1 - wob);
+    g.fillStyle = '#f7e3c2'; g.strokeStyle = C.ink; g.lineWidth = Math.max(3, 10 * a.s);
+    g.beginPath(); g.ellipse(0, 0, r, r * 0.85, 0, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(255,190,190,0.7)'; g.beginPath(); g.ellipse(-r * 0.5, r * 0.15, r * 0.16, r * 0.1, 0, 0, 7); g.ellipse(r * 0.5, r * 0.15, r * 0.16, r * 0.1, 0, 0, 7); g.fill();
+    g.restore();
+    this.face(a.x, a.y - r * 0.4, r * 0.55, null, progress > 0.6 ? 'excited' : 'happy', 0);
+    if (a.s > 0.3) this.label('KNEAD!!', a.x, a.y - r * 1.4 - 20 * a.s, 60 * a.s, C.cream);
+  }
+
+  /** A simmer hold: a pot at the head, a ribbon of steam to the tail, in its drum's lane. */
+  private simmerBand(side: 'left' | 'right', head: number, tail: number, boiled: boolean, now: number) {
+    const g = this.g, lx = LANE_X[side], w = 70, color = side === 'left' ? C.boom : C.pik;
+    const a = project(Math.max(-0.3, head), lx), b = project(Math.min(tail, HIGHWAY.look), lx);
+    if (tail > head) {
+      g.fillStyle = boiled ? 'rgba(150,140,170,0.6)' : color; g.globalAlpha = boiled ? 1 : 0.55; g.strokeStyle = C.ink; g.lineWidth = 7;
+      g.beginPath(); g.moveTo(a.x - w * a.s, a.y); g.lineTo(b.x - w * b.s, b.y); g.lineTo(b.x + w * b.s, b.y); g.lineTo(a.x + w * a.s, a.y); g.closePath(); g.fill();
+      g.globalAlpha = 1; g.stroke();
+      // Tail cap: where to let go
+      g.fillStyle = C.ink; g.beginPath(); g.ellipse(b.x, b.y, (w + 14) * b.s, 18 * b.s, 0, 0, 7); g.fill();
+      g.strokeStyle = 'rgba(255,241,214,0.85)';
+      for (let k = 0; k < 8; k++) {
+        const u = (k / 8 + now * 0.5) % 1, p = project(head + (Math.min(tail, HIGHWAY.look) - head) * u, lx);
+        g.lineWidth = 6 * p.s; g.beginPath(); g.arc(p.x + Math.sin(now * 5 + k) * 20 * p.s, p.y, 16 * p.s, Math.PI, 0); g.stroke();
+      }
+    }
+    // The pot
+    const r = 78 * a.s;
+    g.save(); g.translate(a.x, a.y);
+    g.fillStyle = '#5a5f73'; g.strokeStyle = C.ink; g.lineWidth = Math.max(3, 9 * a.s);
+    g.beginPath(); g.roundRect(-r, -r * 0.7, r * 2, r * 1.1, r * 0.25); g.fill(); g.stroke();
+    g.fillStyle = color; g.beginPath(); g.ellipse(0, -r * 0.7, r * 1.05, r * 0.3, 0, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = C.ink; g.fillRect(-r * 1.3, -r * 0.45, r * 0.3, r * 0.18); g.fillRect(r, -r * 0.45, r * 0.3, r * 0.18);
+    g.restore();
+    this.face(a.x, a.y - r * 0.1, r * 0.5, null, boiled ? 'dizzy' : 'happy', 0);
+    if (a.s > 0.3 && head > 0) this.label('HOLD', a.x, a.y - r * 1.4, 46 * a.s, C.cream);
+  }
+
+  /** A hot pan: don't press its drum while it passes. */
+  private hotPan(side: 'left' | 'right', dt: number, singed: boolean, now: number) {
+    if (dt < -0.3) return;
+    const g = this.g, p = project(dt, LANE_X[side]), r = 76 * p.s, jit = Math.sin(now * 40) * 3 * p.s;
+    g.save(); g.translate(p.x + jit, p.y);
+    g.fillStyle = C.ink; g.fillRect(r * 0.8, -r * 0.12, r * 1.1, r * 0.24);
+    g.fillStyle = singed ? '#3a3340' : '#d8382f'; g.strokeStyle = C.ink; g.lineWidth = Math.max(3, 10 * p.s);
+    g.beginPath(); g.ellipse(0, 0, r, r * 0.55, 0, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = singed ? '#555' : '#ff9a3c'; g.beginPath(); g.ellipse(0, -r * 0.05, r * 0.7, r * 0.35, 0, 0, 7); g.fill();
+    // Heat shimmer
+    g.strokeStyle = singed ? 'rgba(90,90,90,0.7)' : 'rgba(255,209,102,0.9)'; g.lineWidth = 5 * p.s;
+    for (let k = -1; k <= 1; k++) {
+      g.beginPath(); g.moveTo(k * r * 0.4, -r * 0.5);
+      g.quadraticCurveTo(k * r * 0.4 + Math.sin(now * 12 + k) * 14 * p.s, -r * 0.9, k * r * 0.4, -r * 1.25); g.stroke();
+    }
+    g.restore();
+    if (p.s > 0.3) this.label(singed ? 'OUCH' : '!!!', p.x, p.y - r * 1.5, 54 * p.s, singed ? '#a9b6ff' : C.boom);
+  }
+
 
   /** A little face: dot eyes and a mouth; fill paints a head first. */
   face(x: number, y: number, s: number, fill: string | null, mood: 'happy' | 'excited' | 'dizzy' | 'wink' | 'sweat' | 'star', squash: number) {
@@ -188,69 +317,81 @@ export class Stage {
     g.closePath(); g.fill(); g.stroke(); g.restore();
   }
 
-  /** Bonbon the tomato chef at the counter, with knife (left) and spatula (right). */
-  mascot(m: Mascot, now: number, beat: number) {
-    const g = this.g, x = LANE.x, y = 1545;
-    // Counter
+  /** The stall counter along the bottom of the screen, under the chef. */
+  counter(beat: number) {
+    const g = this.g, top = 1540;
+    // Awning stripes peeking under the hit line
     g.fillStyle = '#c0613a'; g.strokeStyle = C.ink; g.lineWidth = 10;
-    g.beginPath(); g.roundRect(60, 1600, W - 120, 120, 24); g.fill(); g.stroke();
-    g.fillStyle = '#e48a52'; g.fillRect(70, 1610, W - 140, 20);
-    const bob = Math.abs(Math.sin(beat * Math.PI)) * 10, sq = m.squash;
-    const armAge = now - m.armAt, swing = Math.max(0, 1 - armAge / 0.15);
-    // Arms with tools
-    for (const side of [-1, 1] as const) {
-      const active = m.arm === side || m.arm === 0;
-      const lift = active ? swing : 0;
-      g.save(); g.translate(x + side * 96, y - 10 - bob); g.rotate(side * (0.9 - lift * 1.4));
-      g.strokeStyle = C.ink; g.lineWidth = 22; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -80); g.stroke();
-      g.strokeStyle = C.boom; g.lineWidth = 12; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -80); g.stroke();
-      if (side < 0) { g.fillStyle = '#dfe6f0'; g.strokeStyle = C.ink; g.lineWidth = 6; g.beginPath(); g.moveTo(-8, -86); g.lineTo(26, -150); g.lineTo(12, -86); g.closePath(); g.fill(); g.stroke(); }
-      else { g.fillStyle = '#a7b3c2'; g.strokeStyle = C.ink; g.lineWidth = 6; g.beginPath(); g.roundRect(-26, -158, 52, 56, 8); g.fill(); g.stroke(); }
-      if (lift > 0.3) {
-        g.strokeStyle = 'rgba(255,241,214,0.9)'; g.lineWidth = 5;
-        for (let k = 0; k < 3; k++) { g.beginPath(); g.moveTo(-30 + k * 30, -170); g.lineTo(-40 + k * 30, -200); g.stroke(); }
+    g.beginPath(); g.roundRect(30, top, W - 60, H - top + 30, 26); g.fill(); g.stroke();
+    g.fillStyle = '#e48a52'; g.fillRect(40, top + 12, W - 80, 22);
+    // Lantern glints along the counter edge, on the beat
+    const pulse = Math.pow(1 - (((beat % 1) + 1) % 1), 3);
+    for (let i = 0; i < 9; i++) {
+      g.fillStyle = (i + Math.floor(beat)) % 3 === 0 ? `rgba(255,209,102,${0.5 + pulse * 0.5})` : 'rgba(255,241,214,0.35)';
+      g.beginPath(); g.arc(90 + i * 109, top + 70, 9, 0, 7); g.fill();
+    }
+  }
+
+  /** The song's dish on the counter, building up with `amount` (0..1) and earning toppings (0..3) from combos. */
+  dish(kind: string, amount: number, toppings: number, now: number) {
+    const g = this.g, x = 905, base = 1610, k = Math.min(1, Math.max(0, amount));
+    g.lineWidth = 7; g.strokeStyle = C.ink;
+    g.fillStyle = C.cream; g.beginPath(); g.ellipse(x, base, 118, 26, 0, 0, 7); g.fill(); g.stroke();
+    let top = base - 10;
+    if (kind === 'pancakes') {
+      const n = Math.round(k * 12);
+      for (let i = 0; i < n; i++) {
+        g.fillStyle = i % 2 ? '#e8a54b' : '#f2bd62';
+        g.beginPath(); g.ellipse(x + Math.sin(i * 1.7) * 4, base - 12 - i * 15, 80, 18, 0, 0, 7); g.fill(); g.stroke();
       }
-      g.restore();
+      top = base - 12 - n * 15;
+    } else if (kind === 'simmer') {
+      g.fillStyle = '#7a3b2a'; g.beginPath(); g.moveTo(x - 100, base - 70); g.quadraticCurveTo(x, base + 40, x + 100, base - 70); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = '#d9a35a'; g.beginPath(); g.ellipse(x, base - 70, 100, 18 * (0.4 + k * 0.6), 0, 0, 7); g.fill(); g.stroke();
+      for (let i = 0; i < Math.round(k * 8); i++) { g.fillStyle = i % 2 ? '#f4f1e6' : '#6fbf5a'; g.fillRect(x - 70 + i * 18, base - 76 + Math.sin(i) * 5, 12, 10); }
+      for (let i = 0; i < 3; i++) {
+        const u = (now * 0.5 + i / 3) % 1;
+        g.fillStyle = `rgba(255,241,214,${0.4 * (1 - u) * (0.3 + k)})`; g.beginPath(); g.arc(x - 40 + i * 40 + Math.sin(now * 2 + i) * 10, base - 100 - u * 110, 16 + u * 20, 0, 7); g.fill();
+      }
+      top = base - 90;
+    } else if (kind === 'noodles') {
+      const h = 16 + k * 80;
+      g.fillStyle = '#e9b44c'; g.beginPath(); g.ellipse(x, base - 10 - h / 2, 96, h / 2 + 8, 0, 0, 7); g.fill(); g.stroke();
+      g.strokeStyle = '#b6762a'; g.lineWidth = 4;
+      for (let i = 0; i < 2 + Math.round(k * 8); i++) {
+        g.beginPath(); g.arc(x - 60 + (i * 37) % 120, base - 14 - ((i * 23) % Math.max(1, h)), 18, 0.2, 2.9); g.stroke();
+      }
+      g.strokeStyle = C.ink; g.lineWidth = 7;
+      top = base - 18 - h;
+    } else {
+      const tiers = Math.round(k * 3);
+      for (let i = 0; i < tiers; i++) {
+        const w = 100 - i * 24, h = 46;
+        g.fillStyle = i % 2 ? '#ffd1dc' : '#fff1d6'; g.beginPath(); g.roundRect(x - w, base - 14 - (i + 1) * h, w * 2, h, 10); g.fill(); g.stroke();
+        g.fillStyle = C.pink; g.fillRect(x - w + 4, base - 14 - (i + 1) * h, w * 2 - 8, 9);
+      }
+      top = base - 14 - tiers * 46;
+      if (k >= 1) for (const cx of [-24, 0, 24]) {
+        g.fillStyle = C.cream; g.fillRect(x + cx - 4, top - 36, 8, 36);
+        g.fillStyle = C.lanternHot; g.beginPath(); g.ellipse(x + cx, top - 44 + Math.sin(now * 20 + cx) * 2, 6, 11, 0, 0, 7); g.fill();
+      }
     }
-    // Body
-    g.save(); g.translate(x, y - bob); g.scale(1 + sq * 0.22, 1 - sq * 0.22);
-    g.fillStyle = C.boom; g.strokeStyle = C.ink; g.lineWidth = 10;
-    g.beginPath(); g.ellipse(0, 0, 112, 100, 0, 0, 7); g.fill(); g.stroke();
-    g.fillStyle = '#5fbf4a'; g.beginPath(); g.ellipse(0, -96, 30, 12, 0, 0, 7); g.fill(); g.stroke();
-    // Chef hat
-    g.fillStyle = C.cream;
-    g.beginPath(); g.roundRect(-56, -170, 112, 66, 14); g.fill(); g.stroke();
-    for (const hx of [-40, 0, 40]) { g.beginPath(); g.arc(hx, -176, 34 + Math.sin(now * 3 + hx) * 2, 0, 7); g.fill(); g.stroke(); }
-    g.fillStyle = C.pik; g.fillRect(-56, -126, 112, 16); g.strokeRect(-56, -126, 112, 16);
-    g.restore();
-    this.face(x, y - bob + 6, 78, null, m.mood === 'sweat' ? 'sweat' : m.mood === 'star' ? 'star' : 'happy', sq);
-    // Cheeks
-    g.fillStyle = 'rgba(255,190,190,0.8)';
-    g.beginPath(); g.ellipse(x - 70, y - bob + 26, 16, 10, 0, 0, 7); g.ellipse(x + 70, y - bob + 26, 16, 10, 0, 0, 7); g.fill();
+    if (toppings > 0) { g.fillStyle = '#ffe27a'; g.beginPath(); g.roundRect(x - 22, top - 16, 44, 26, 6); g.fill(); g.stroke(); }
+    if (toppings > 1) for (let i = 0; i < 6; i++) { g.fillStyle = [C.pink, C.mint, C.gold][i % 3]!; g.fillRect(x - 50 + i * 20, top - 4 + (i % 2) * 6, 10, 5); }
+    if (toppings > 2) { g.fillStyle = C.boom; g.beginPath(); g.arc(x, top - 30, 17, 0, 7); g.fill(); g.stroke(); }
   }
 
-  /** The dish beside the lane: a pancake stack that grows with every good hit. */
-  dish(layers: number, toppings: number, wobble: number) {
-    const g = this.g, x = 900, base = 1585;
-    g.fillStyle = C.cream; g.strokeStyle = C.ink; g.lineWidth = 8;
-    g.beginPath(); g.ellipse(x, base, 120, 28, 0, 0, 7); g.fill(); g.stroke();
-    const n = Math.min(layers, 16);
-    for (let i = 0; i < n; i++) {
-      const lean = Math.sin(i * 0.7 + wobble * 20) * wobble * 14 * (i / 10);
-      g.fillStyle = i % 2 ? '#e8a54b' : '#f2bd62';
-      g.beginPath(); g.ellipse(x + lean, base - 14 - i * 18, 84, 20, 0, 0, 7); g.fill(); g.stroke();
-    }
-    const top = base - 14 - n * 18;
-    if (toppings > 0) { g.fillStyle = '#ffe27a'; g.beginPath(); g.roundRect(x - 22, top - 18, 44, 30, 6); g.fill(); g.stroke(); }
-    if (toppings > 1) { g.fillStyle = 'rgba(152,74,20,0.85)'; g.beginPath(); g.ellipse(x, top + 6, 80, 16, 0, 0, Math.PI); g.fill(); }
-    if (toppings > 2) { g.fillStyle = C.boom; g.beginPath(); g.arc(x, top - 34, 18, 0, 7); g.fill(); g.stroke(); }
-
+  /** Shrinks a font size until `text` fits `maxWidth` (big text must never clip on a narrow portrait screen). */
+  fitSize(text: string, size: number, maxWidth = W - 80) {
+    this.g.font = `${size}px ${FONT}`;
+    const w = this.g.measureText(text).width;
+    return w > maxWidth ? Math.floor(size * maxWidth / w) : size;
   }
 
-  /** Outlined comic text. */
-  label(text: string, x: number, y: number, size: number, color: string, tilt = 0, align: CanvasTextAlign = 'center') {
+  /** Outlined comic text, shrunk to fit `maxWidth` (by default the screen less a margin) so it never clips. */
+  label(text: string, x: number, y: number, size: number, color: string, tilt = 0, align: CanvasTextAlign = 'center', maxWidth = W - 70) {
     const g = this.g;
+    size = this.fitSize(text, size, maxWidth);
     g.save(); g.translate(x, y); g.rotate(tilt);
     g.font = `${size}px ${FONT}`; g.textAlign = align; g.textBaseline = 'middle';
     g.lineJoin = 'round'; g.strokeStyle = C.ink; g.lineWidth = Math.max(6, size * 0.22);
@@ -292,10 +433,10 @@ export class Stage {
   /** Applies the juice camera: shake, kick and FOV punch become a 2D transform around the hit circle. */
   camera(juice: Juice) {
     const zoom = 1 - juice.fovOffset * 0.01;
-    this.g.translate(LANE.x, LANE.hitY);
+    this.g.translate(HIT.x, HIT.y);
     this.g.scale(zoom, zoom);
     this.g.rotate(juice.shake.roll);
-    this.g.translate(-LANE.x + juice.shake.x * 14 + juice.kick.x * 30, -LANE.hitY + juice.shake.y * 14 + juice.kick.y * 30);
+    this.g.translate(-HIT.x + juice.shake.x * 14 + juice.kick.x * 30, -HIT.y + juice.shake.y * 14 + juice.kick.y * 30);
   }
 
   flash(juice: Juice) {
