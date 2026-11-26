@@ -149,6 +149,8 @@ export class Game {
 
   /** A drum let go: ends a simmer during play, or a menu hold. */
   private drumUp(side: Side, stamp: number) {
+    // A drum is let go only when the last thing holding it (a key or a touch) lets go.
+    if ([...this.held].some(code => BUTTON_OF[code] === side) || [...this.pointerSides.values()].includes(side)) return;
     const s = this.screen;
     if (s.name === 'select') { this.selectRelease(); return; }
     if (s.name === 'play' && this.session) this.released(this.session.play.release(side, this.session.clock.pressAt(this.anchor, stamp)));
@@ -174,11 +176,11 @@ export class Game {
   private selectRelease() {
     const s = this.screen;
     if (s.name !== 'select' || s.holdStart === null) return;
-    if (performance.now() - s.holdStart < HOLD_MS) {
-      if (s.pick === 'song') s.song = (s.song + 1) % SONGS.length;
-      else s.tier = (s.tier + 1) % TIERS.length;
-      this.audio.hit('pik');
-    }
+    // A release that comes after a full hold but before the frame that would pick still picks.
+    if (performance.now() - s.holdStart >= HOLD_MS) { this.pick(s); return; }
+    if (s.pick === 'song') s.song = (s.song + 1) % SONGS.length;
+    else s.tier = (s.tier + 1) % TIERS.length;
+    this.audio.hit('pik');
     s.holdStart = null;
   }
 
