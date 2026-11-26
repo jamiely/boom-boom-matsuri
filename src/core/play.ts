@@ -5,11 +5,12 @@ export const WINDOWS = { great: 0.045, good: 0.09, bad: 0.135 } as const;
 /** The second drum of a BIG note must land within this of the first. */
 export const CHORD = 0.05;
 /**
- * How long a frame waits before settling a note as missed, past its window. A press is judged by its own event
- * timestamp, but it may be handled a few frames after it happened; settling only after this grace means a frame can
- * never invalidate a press that was on time.
+ * How long a frame waits before settling a note as missed, past its window. Chromium dispatches queued input before
+ * each animation frame, so a press that happened before a frame is handled before that frame settles; this margin
+ * covers a press the OS delivers a little late. Presses themselves settle earlier notes by their own timestamp, so
+ * misses always land in song order whatever the grace.
  */
-export const LATE = 0.1;
+export const LATE = 0.05;
 /** Gauge share at which a song counts as cleared. */
 export const CLEAR_LINE = 0.7;
 
@@ -59,7 +60,9 @@ export class Play {
 
   /** A drum press at song time t (from its event timestamp). Returns what it hit, or null when no note was near. */
   press(side: Side, t: number): Hit | null {
-    this.tick(t);
+    // Settle by the press's own time first: a note whose window closed before this press is missed before the press
+    // is judged, so a miss can never reset a combo the press just started.
+    this.settle(t, 0);
     const p = this.pending;
     if (p) {
       if (t - p.time > CHORD) this.settlePending();
@@ -84,10 +87,12 @@ export class Play {
       }
     }
     const roll = this.activeRoll(t);
-    // A note on time wins over a running roll (only a GREAT does, inside a roll, so mashing is not stolen early).
+    // A note on time wins over a running roll: a GREAT always, a GOOD when the note comes after the roll ends (the
+    // player is reaching for it), so mashing is not stolen by notes in the middle of a roll.
     if (best >= 0) {
-      const g = grade(t - this.notes[best]!.time)!;
-      if (g === 'great' || (g === 'good' && roll < 0)) return this.hitNote(best, side, t);
+      const n = this.notes[best]!, g = grade(t - n.time)!;
+      const after = roll >= 0 && n.time >= (this.notes[roll] as Extract<Note, { kind: 'roll' }>).end;
+      if (g === 'great' || (g === 'good' && (roll < 0 || after))) return this.hitNote(best, side, t);
     }
     if (roll >= 0) {
       this.rollHits++;
@@ -102,18 +107,20 @@ export class Play {
   }
 
   /** Settles notes (and an unfinished BIG) whose windows closed more than LATE ago. Returns the missed indices. */
-  tick(t: number): number[] {
+  tick(t: number): number[] { return this.settle(t, LATE); }
+
+  private settle(t: number, grace: number): number[] {
     const missed: number[] = [];
-    if (this.pending && t - this.pending.time > CHORD + LATE) { missed.push(this.pending.note); this.settlePending(); }
+    if (this.pending && t - this.pending.time > CHORD + grace) { missed.push(this.pending.note); this.settlePending(); }
     for (let i = this.cursor; i < this.notes.length && this.notes[i]!.time < t; i++) {
       const n = this.notes[i]!;
-      if (n.kind !== 'roll' && this.results[i] === null && i !== this.pending?.note && t - n.time > WINDOWS.bad + LATE) {
+      if (n.kind !== 'roll' && this.results[i] === null && i !== this.pending?.note && t - n.time > WINDOWS.bad + grace) {
         this.judge(i, 'miss'); missed.push(i);
       }
     }
     while (this.cursor < this.notes.length) {
       const n = this.notes[this.cursor]!;
-      if (n.kind === 'roll' ? t < n.end + LATE : this.results[this.cursor] === null) break;
+      if (n.kind === 'roll' ? t < n.end + grace : this.results[this.cursor] === null) break;
       this.cursor++;
     }
     return missed;

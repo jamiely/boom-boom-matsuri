@@ -102,7 +102,7 @@ export class Game {
     if (s.name === 'calibrate') { this.calibratePress(b, stamp); return; }
     if (b === 'start1' || b === 'start2') {
       if (s.name === 'play') return;
-      if (s.name === 'results') { if (this.canLeaveResults(s)) this.screen = { name: 'title' }; return; }
+      if (s.name === 'results') { if (this.canLeaveResults(s)) { this.audio.silence(); this.screen = { name: 'title' }; } return; }
       // On the title and song select a start acts when released, so holding both (the operator chord) does nothing.
       const other = b === 'start1' ? KEYS.start2 : KEYS.start1;
       if (this.held.has(other)) this.startChord = true;
@@ -191,6 +191,13 @@ export class Game {
     if (hit.type === 'half') {
       fx.ring(x, y, now, C.gold, 110);
       this.juice.fire('hit', 1, dir);
+      return;
+    }
+    if (hit.type === 'chord' && hit.grade === 'miss') {
+      this.hitTimes.set(hit.note, now);
+      this.audio.hit('miss');
+      this.mascot.mood = 'sweat';
+      fx.stamp('oops', W / 2, 300, now, '#a9b6ff', 70, undefined, 0.5);
       return;
     }
     if (hit.type === 'chord') {

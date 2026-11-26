@@ -58,12 +58,24 @@ describe('judgement windows', () => {
     expect(play.counts.miss).toBe(0);
   });
 
+  it('an earlier miss settles before a later hit, so it never resets the new combo', () => {
+    const play = new Play([tap(1), tap(1.25)]);
+    expect(play.press('left', 1.23)).toMatchObject({ grade: 'great', note: 1 });
+    expect(play.counts.miss).toBe(1);
+    expect(play.combo).toBe(1);
+    play.tick(1.5);
+    expect(play.combo).toBe(1);
+  });
+
   it('a BIG right at the end of a roll is not swallowed by the roll, and the roll end is exclusive', () => {
     const notes: Note[] = [{ kind: 'roll', time: 46, end: 47, step: 0 }, { kind: 'big', time: 47, step: 0 }];
     const play = new Play(notes);
     expect(play.press('left', 46.5)).toMatchObject({ type: 'roll' });
     expect(play.press('left', 46.98)).toMatchObject({ type: 'half', note: 1 });
     expect(play.press('right', 46.99)).toMatchObject({ type: 'chord', grade: 'great' });
+    const good = new Play(notes);
+    expect(good.press('left', 46.92)).toMatchObject({ type: 'half', note: 1 });
+    expect(good.press('right', 46.93)).toMatchObject({ type: 'chord', grade: 'good' });
     const edge = new Play([{ kind: 'roll', time: 1, end: 2, step: 0 }, tap(2)]);
     expect(edge.press('left', 2)).toMatchObject({ type: 'judged', grade: 'great', note: 1 });
   });
