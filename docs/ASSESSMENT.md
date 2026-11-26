@@ -105,3 +105,19 @@ WIP screenshots at 1050×1680 go out through every milestone.
    only; (b) taps, drumrolls and balloons only.
 
 My picks: 1a 2a 3a 4a 5a 6a 7a.
+
+## Decided (user, 2026-11-26)
+
+- **Theme: cooking at a festival** ("Night Market Kitchen"), chosen over a pure kitchen. Each player runs a food stall
+  at a night matsuri, and the notes are cooking actions. See `GAME_DESIGN.md`.
+- **2a 3a 4a 5a 6a 7a confirmed:**
+  - Solo, Versus and Co-op at launch;
+  - JoyToKey F, J, C and V, with the Gamepad API as a fallback;
+  - a vertical lane;
+  - no failing mid-song;
+  - generated charts plus hand overrides;
+  - the full note set.
+- **Name:** Boom Boom Matsuri stays the working name. It still fits a festival of food stalls, and it is cheap to
+  rename before the first cabinet install.
+- **Milestone 1** must be tried at the cabinet by a person (tap jitter, offsets) before the art work in milestone 3.
+  Lumberjack's Alt+F4 on Joystick 2 was handed to #2584.

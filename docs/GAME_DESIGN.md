@@ -1,9 +1,14 @@
 # Boom Boom Matsuri: game design (proposal)
 
 A whimsical festival drum rhythm game for the Vermilion cabinet's portrait monitor (1050×1680). Play it alone with
-both huge buttons, one per hand, or with two players on one huge button each. The mood is a summer matsuri at night:
-paper lanterns, a crowd of dancing critters, and a round drum mascot for each player that cheers, sweats and wobbles
-with every beat.
+both huge buttons, one per hand, or with two players on one huge button each.
+
+**Theme (the user chose it): cooking at a festival.** Each player runs a food stall at a summer night matsuri, and the
+buttons are their chef tools:
+
+- every note is a cooking action: chop, flip, simmer, whisk, knead;
+- each song is a recipe, and the dish builds up on screen as you play;
+- lanterns, a hungry crowd of critters and fireworks fill the festival around the stalls.
 
 It takes its spirit from Japanese arcade drum games, but everything is original. No Taiko no Tatsujin or Bandai Namco
 characters, names, art, songs, fonts or "don/ka" call words.
@@ -124,18 +129,34 @@ A single button cannot vary *which* button, so it varies *how* and *when*:
 
 | Note | Looks like | What you do | Notes |
 | --- | --- | --- | --- |
-| **Tap** | round bubble with a face | hit once | the backbone |
-| **Double** | two fused bubbles | two quick hits (1/16 apart) | the one-button stand-in for BIG |
-| **Hold / Kite** | lantern on a string | press at the head, release at the tail | the cabinet's buttons support holds; Taiko has none |
-| **Drumroll** | long yellow candy bar | mash as fast as you can | every hit scores; the counter flies up |
-| **Balloon** | a critter puffing its cheeks | N hits before the tail | pops into confetti; a missed one deflates with a raspberry |
-| **Sleepy Cat** (don't press) | a dozing cat bubble with "zzz" | **don't** press while it passes | pressing wakes it: an angry puff, the combo breaks; it scores nothing, it only tempts |
-| **Echo** (call and response) | a lion-dance puppet plays a 1-bar phrase you hear and see as ghost notes | play it back the next bar from memory; the notes appear only as faint outlines | the best one-button skill test: rhythm memory |
-| **Fake-out** | a bubble that speeds up, slows down or hops mid-lane | hit it when it reaches the circle | rare, for "unhinged" moments; on hard only |
+| **Tap: Chop** | a round veggie bubble with a face | hit once | the backbone; a knife thwack sends a slice flying into the pot |
+| **Double: Double Chop** | two fused veggies | two quick hits (1/16 apart) | the one-button stand-in for BIG |
+| **BIG: Pan Flip** (Solo, both drums) | a giant gold-rimmed pancake | both drums together | the pancake flips up with a big squash-and-stretch |
+| **Hold: Simmer** | a pot on a string of steam | press at the head, release at the tail | let go too late and it boils over; Taiko has no holds, the cabinet buttons do |
+| **Drumroll: Whisk** | a long yellow cream bar | mash as fast as you can | every hit scores; the bowl of cream grows |
+| **Balloon: Knead** | a dough ball puffing its cheeks | N hits before the tail | it puffs up and pops out as a loaf; a missed one deflates with a raspberry |
+| **Don't press: Hot Pan** | a sizzling red pan with "!!!" | **don't** press while it passes | touch it and the chef's face gets singed and smoky, and the combo breaks; it scores nothing, it only tempts |
+| **Echo: Head Chef** (call and response) | the stall's head chef, a tanuki, chops a 1-bar phrase you hear and see as ghost notes | play it back the next bar from memory; the notes appear only as faint outlines | the best one-button skill test: rhythm memory |
+| **Fake-out: Runaway Shrimp** | a shrimp that hops, speeds up or stalls mid-lane | hit it when it reaches the circle | rare, for "unhinged" moments; hardest tier only |
 
 - In **Versus**, Echo can become **Duel**: P1's lane calls and P2's lane answers, then they swap.
-- Difficulty tiers: **Picnic** (taps, rolls, balloons), **Parade** (adds doubles, holds and cats) and **Fireworks**
-  (adds echo, fake-outs and 1/16 runs).
+- Difficulty tiers:
+  - **Snack:** chops, whisks and kneads;
+  - **Lunch:** adds double chops, simmers and hot pans;
+  - **Feast:** adds the head chef, runaway shrimp and 1/16 runs.
+
+## Songs are recipes
+
+| Song | BPM | Dish | What builds on screen |
+| --- | --- | --- | --- |
+| 1 Opener | 120 | fluffy pancakes | a stack that grows taller; butter, syrup, then a berry on top |
+| 2 Stall rush | 140 | yakisoba noodles | noodles, veggies, a sizzle cloud, sauce swirls |
+| 3 Finale | 165 | a giant festival cake | tiers, frosting, sprinkles, candles |
+| Bonus | 180 | everything at once | a towering absurd "everything bento" |
+
+- Every GREAT adds a garnish, and combo tiers add a whole layer.
+- In Versus, each stall builds its own dish, so the better dish is visibly the winner's.
+- In Co-op, both chefs build one shared dish.
 
 ## Music
 
@@ -240,14 +261,15 @@ These are generous, because this is an arcade cabinet with casual players.
 - **Combo:**
   - the counter grows on the mascot's belly;
   - at 10, 25, 50 and 100 the stamps go WOW!!, WILD!!, BONKERS!! and FESTIVAL GOD!!!;
-  - each tier wakes **more background critters**: a tanuki with a fan, round chicks, a frog with a drum, a dancing
-    goldfish-scooping kid, a lion-dance puppet.
-- **Fever ("MATSURI TIME!"):** a fever meter fills on GREATs. When it is full, the next big note fires it: 8 bars of ×2
-  points, fireworks, screen-wide lantern flashes, the crowd chanting, a camera zoom-in on the mascot, and the music
-  gains a layer (pre-rendered stems; the live mix just raises their gain).
-- **Clear gauge (the lantern string):** each hit lights lanterns and each miss blows some out.
+  - each tier brings **more hungry critters** to the queue at your stall: round chicks, a frog with chopsticks, a
+    tanuki with a fan, a goldfish in a bag, a lion-dance puppet.
+- **Fever ("RUSH HOUR!!"):** a fever meter fills on GREATs. When it is full, the next big note fires it: 8 bars of ×2
+  points, flames leap from the stove, fireworks, lantern flashes, the crowd chanting, a camera zoom-in on the chef,
+  and the music gains a layer (pre-rendered stems; the live mix just raises their gain).
+- **Clear gauge (the order ticket):** each hit fills the ticket and each miss smudges it.
   - There is **no mid-song fail**. Kids always hear the whole song.
-  - At the end, lanterns at or past the line give **FESTIVAL CLEARED!!**; otherwise **SO CLOSE!** with a sweaty mascot.
+  - At the end, a ticket filled past the line gives **ORDER UP!! DELICIOUS!!**; otherwise **A BIT BURNT!**, with a
+    sooty mascot.
   - A session is always 3 songs; clearing all 3 unlocks the bonus song.
 - **Results screen:**
   - the grade is stamped in like a hanko seal (S, A, B, C, or a "Lucky Cat" for a full combo);
@@ -265,15 +287,17 @@ These are generous, because this is an arcade cabinet with casual players.
   perfectly (critters, fever, all of it) → the high-score tables → HOW TO PLAY. Any input returns to the title.
 - **Credits:** free play by default; `--credits` turns on Glowfall's `Credits` with C.
 
-## Theme and art direction: "Lantern Night"
+## Theme and art direction: "Night Market Kitchen"
 
-This is Glowfall's "Unhinged" taste (faces on everything, comic stamps, a busy background that reacts), dressed as a
-summer festival. It is cheerful, bright and family-friendly.
+This is Glowfall's "Unhinged" taste (faces on everything, comic stamps, a busy background that reacts), dressed as
+food stalls at a summer festival. It is cheerful, bright and family-friendly.
 
 ### Pillars
 
-1. **The festival is alive.** The background is a night matsuri that reacts to you: lanterns sway on the beat, the
-   crowd bobs, critters join as the combo grows, and fireworks go off in Fever.
+1. **The stall is alive.**
+   - The foreground is your food stall: a striped awning, a sizzling griddle, and the dish building up.
+   - Behind it is a night matsuri that reacts to you: lanterns sway on the beat, the queue of hungry critters bobs and
+     drools, more critters line up as the combo grows, and fireworks go off in Fever.
 2. **Notes are readable first.** The lane has a cream paper strip with an ink outline, and the scene behind it is
    dimmed. Red and teal are kept out of large background areas.
 3. **Everything has a face.**
@@ -286,15 +310,17 @@ summer festival. It is cheerful, bright and family-friendly.
 
 ### Mascots
 
-- **Bonbon** (P1 or Solo) is a round tomato-red festival drum with stubby arms, two sticks, a striped headband, and
-  dot eyes over a huge mouth.
-- **Popo** (P2) is a teal drum with a leaf sprout on top and freckles.
+- **Bonbon** (P1 or Solo) is a round tomato chef with a tall wobbly chef hat, a striped festival headband, stubby
+  arms with a knife and a spatula, and dot eyes over a huge mouth.
+- **Popo** (P2) is a teal steamed-dumpling chef with a leaf sprout on top, freckles, and a ladle and a whisk.
+- In Solo, Bonbon holds the knife in the left hand (BOOM) and the spatula in the right (PIK).
 - How they react:
-  - on a hit: a squash, a "boing", and the sticks blur with motion lines;
+  - on a hit: a squash, a "thwack", and the tools blur with motion lines;
   - on a GREAT streak: their eyes turn into sparkles;
   - on a miss: a sweat drop and a wobble;
   - during a roll: they mash with eight arms (a smear frame);
   - in Fever: they wear sunglasses;
+  - on a hot-pan touch: singed, smoking hair and a cough of soot;
   - on a fail: they flop flat like a pancake;
   - in Versus they glance at each other and make faces when the lead changes.
 
@@ -304,7 +330,8 @@ summer festival. It is cheerful, bright and family-friendly.
 | --- | --- |
 | Ink (never pure black, shared with Glowfall and Coin Quake) | plum `#2b1533` |
 | Night sky | indigo `#2a2470` with a violet gradient |
-| Lanterns | warm `#ff9f43` and `#ffd166` |
+| Lanterns, griddle glow | warm `#ff9f43` and `#ffd166` |
+| Stall awnings | red and cream stripes, `#ff4f5e` / `#fff1d6`, desaturated behind the lane |
 | BOOM notes | `#ff4f5e` |
 | PIK notes | `#27c3c9` |
 | BIG and HIGH-FIVE rims, rolls | gold `#f2c94c` |
@@ -317,7 +344,10 @@ summer festival. It is cheerful, bright and family-friendly.
   - a night sky with drifting clouds that have faces;
   - a moon that winks on every 8th bar;
   - strings of lanterns swaying on the beat;
-  - food-stall silhouettes with silly signs (in fake katakana, e.g. 「タコヤキ?」「わーい!」).
+  - a row of other food stalls with silly signs (in fake katakana, e.g. 「タコヤキ?」「わーい!」) and steam puffing
+    on the beat.
+- **Foreground:** your stall's counter and griddle across the bottom band, with the dish building on a plate beside
+  the hit circle.
 - The critters and crowd are cheap instanced sprites bouncing on the beat.
 - Budget: at most 1.5 ms of GPU time on the RTX 3060.
 
@@ -328,11 +358,11 @@ touch the song clock**: they only freeze the visual layer for one or two frames.
 
 | Moment | Effect |
 | --- | --- |
-| GREAT | a ring burst, a tiny punch, the note's face popping into a star |
-| BIG or HIGH-FIVE | a 2-frame freeze, a screen flash, a shake, a 「ドドン!」-style comic word (our own: 「ドッカーン!」 "KABOOM!") |
-| Balloon pop | confetti cannon, a critter falling out |
+| GREAT | a ring burst, a tiny punch, the veggie split in two with a slice flying onto the dish |
+| BIG or HIGH-FIVE | a 2-frame freeze, a screen flash, a shake, a pancake flipping across the screen, the comic word 「ジュワー!」 "SIZZLE!" |
+| Knead pop | a loaf bursts out with a flour-cloud confetti cannon |
 | Milestone stamps | slant in with a speed-line band |
-| Fever | a striped cut-in with the mascot yelling "MATSURI TIME!!" (お祭りだー!), then fireworks |
+| Fever | a striped cut-in with the mascot yelling "RUSH HOUR!!" (いらっしゃい!), stove flames, then fireworks |
 | Miss | a quiet "bonk" and a sweat drop; misses are never punished loudly |
 
 ### Cabinet-wide lessons (from Glowfall feedback)
@@ -347,19 +377,26 @@ touch the song clock**: they only freeze the visual layer for one or two frames.
      fanfare for a song clear);
    - volleys of fireworks erupting from the bottom of the screen;
    - a confetti storm;
-   - every critter and the crowd cheering;
-   - a giant hanko stamp, shake and zoom;
+   - the finished dish is revealed under a cloche, and fireworks shoot from the stoves;
+   - every critter and the crowd cheering, and a critter food critic who swoons;
+   - a confetti storm of sprinkles;
+   - a giant hanko stamp, "DELICIOUS!!" (おいしい!), shake and zoom;
    - a score tally that counts up line by line.
    Any drum skips it after 1.5 s. The end of Fever gets a smaller version of the same.
 3. **Retry and continue start fresh.** "Play again" and the next session reset the score, combo, gauges, fever, chart
    cursor, song clock and critters. A core test plays a song partway, retries, and asserts a fresh state, with the
    song restarting at its first beat.
-4. **One theme drives it all.** Lantern Night shapes the backgrounds, the mascots and the celebration: lanterns,
-   fireworks and the festival crowd.
+4. **One theme drives it all.** Night Market Kitchen shapes the backgrounds (the stalls and the festival), the
+   mascots (the chefs) and the celebration (the dish reveal and the hungry crowd).
 5. **WIP screenshots show gameplay**: notes scrolling, hits and Fever. Not menus.
 
 ### Sound
 
-- Hit sounds are tuned so you can **hear** which drum you hit: BOOM is a deep festival drum, PIK a bright rim click.
-- There are crowd "hey!" calls on combo tiers, a slide whistle on a fail, and a gong at the start of Fever.
+- Hit sounds are tuned so you can **hear** which drum you hit:
+  - BOOM is a deep festival drum layered with a knife thwack on a board;
+  - PIK is a bright rim click layered with a spatula on the griddle.
+- The kitchen kit in the songs: pot-lid cymbals, wooden-spoon clicks, sizzle hi-hats, a bouncy bass, and festival
+  flute and plucked strings.
+- There are crowd "hey!" and "yum!" calls on combo tiers, a slide whistle on a fail, and a gong and a fire whoosh at
+  the start of Fever.
 - A reduced-motion option (and `prefers-reduced-motion`) stops the shake, the zooms and the strobing lanterns.
