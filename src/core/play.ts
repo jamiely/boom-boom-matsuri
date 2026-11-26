@@ -1,4 +1,4 @@
-import type { Note, Side } from './chart';
+import { isJudged, type Note, type Side } from './chart';
 
 /** Judgement windows in seconds, measured from the note's time on the song clock. */
 export const WINDOWS = { great: 0.045, good: 0.09, bad: 0.135 } as const;
@@ -13,6 +13,10 @@ export const CHORD = 0.05;
 export const LATE = 0.05;
 /** Gauge share at which a song counts as cleared. */
 export const CLEAR_LINE = 0.7;
+/** A simmer released this close to its end still counts as held to the end. */
+export const HOLD_SLACK = 0.12;
+/** Pressing a hot pan's drum this close to it singes the chef. */
+export const HOT = 0.09;
 
 export type Grade = 'great' | 'good' | 'miss';
 export type Hit =
@@ -20,7 +24,16 @@ export type Hit =
   /** The first drum of a BIG note: nothing counts until the other drum completes it. */
   | { type: 'half'; note: number; side: Side }
   | { type: 'chord'; note: number; grade: Grade; side: Side }
-  | { type: 'roll'; note: number; side: Side };
+  | { type: 'roll'; note: number; side: Side }
+  /** A simmer head pressed on time: the grade is kept until the hold ends or is let go. */
+  | { type: 'simmer'; note: number; grade: Grade; side: Side }
+  /** A knead press; `popped` on the press that finishes the dough. */
+  | { type: 'knead'; note: number; count: number; need: number; popped: boolean; side: Side }
+  /** A press on a hot pan: the combo breaks, nothing else counts. */
+  | { type: 'singed'; note: number; side: Side };
+
+/** What a release did: finished a simmer, or let it boil over. */
+export type Release = { type: 'simmered'; note: number; grade: Grade } | { type: 'boiled'; note: number };
 
 export function grade(delta: number): Grade | null {
   const d = Math.abs(delta);
@@ -42,6 +55,15 @@ export class Play {
   gauge = 0;
   rollHits = 0;
   counts = { great: 0, good: 0, miss: 0 };
+  /** The simmer being held, with its head grade. */
+  holding: { note: number; side: Side; grade: Grade } | null = null;
+  /** Presses so far per balloon note, and the balloons that popped. */
+  readonly kneads = new Map<number, number>();
+  readonly popped = new Set<number>();
+  /** Hot pans the player touched. */
+  readonly singed = new Set<number>();
+  /** Simmers finished by a frame (not a release) since the last tick; the game reads them for its effects. */
+  simmered: number[] = [];
   /** First note that may still be judged; everything before it is settled. */
   cursor = 0;
   /** A BIG note waiting for its second drum. */
@@ -51,7 +73,7 @@ export class Play {
 
   constructor(readonly notes: Note[]) {
     this.results = notes.map(() => null);
-    this.judgedCount = notes.filter(n => n.kind !== 'roll').length;
+    this.judgedCount = notes.filter(isJudged).length;
     this.base = this.judgedCount ? 1_000_000 / this.judgedCount : 0;
   }
 
@@ -81,8 +103,8 @@ export class Play {
     for (let i = this.cursor; i < this.notes.length; i++) {
       const n = this.notes[i]!;
       if (n.time - t > WINDOWS.bad) break;
-      if (n.kind === 'roll' || this.results[i] !== null || i === this.pending?.note || grade(t - n.time) === null) continue;
-      const fits = n.kind === 'big' || n.side === side;
+      if (!isJudged(n) || this.results[i] !== null || i === this.pending?.note || i === this.holding?.note || grade(t - n.time) === null) continue;
+      const fits = n.kind === 'big' || ('side' in n && n.side === side);
       const current = fits ? best : wrong;
       if (current < 0 || Math.abs(t - n.time) < Math.abs(t - this.notes[current]!.time)) {
         if (fits) best = i; else wrong = i;
@@ -93,13 +115,30 @@ export class Play {
     // player is reaching for it), so mashing is not stolen by notes in the middle of a roll.
     if (best >= 0) {
       const n = this.notes[best]!, g = grade(t - n.time)!;
-      const after = roll >= 0 && n.time >= (this.notes[roll] as Extract<Note, { kind: 'roll' }>).end;
+      const after = roll >= 0 && n.time >= (this.notes[roll] as Extract<Note, { kind: 'roll' | 'balloon' }>).end;
       if (g === 'great' || (g === 'good' && (roll < 0 || after))) return this.hitNote(best, side, t);
     }
     if (roll >= 0) {
+      const r = this.notes[roll]!;
+      if (r.kind === 'balloon') {
+        if (this.popped.has(roll)) return null;
+        const count = (this.kneads.get(roll) ?? 0) + 1, popped = count >= r.need;
+        this.kneads.set(roll, count);
+        this.score += 100;
+        if (popped) { this.popped.add(roll); this.score += 2000; }
+        return { type: 'knead', note: roll, count, need: r.need, popped, side };
+      }
       this.rollHits++;
       this.score += 100;
       return { type: 'roll', note: roll, side };
+    }
+    if (best < 0) {
+      const pan = this.hotPan(side, t);
+      if (pan >= 0) {
+        this.singed.add(pan);
+        this.combo = 0;
+        return { type: 'singed', note: pan, side };
+      }
     }
     const i = best >= 0 && (wrong < 0 || Math.abs(t - this.notes[best]!.time) <= Math.abs(t - this.notes[wrong]!.time)) ? best : wrong;
     if (i < 0) return null;
@@ -111,21 +150,52 @@ export class Play {
   /** Settles notes (and an unfinished BIG) whose windows closed more than LATE ago. Returns the missed indices. */
   tick(t: number): number[] { return this.settle(t, LATE); }
 
+  /** A drum let go at song time t. Only matters while a simmer is held on that drum. */
+  release(side: Side, t: number): Release | null {
+    const h = this.holding;
+    if (!h || h.side !== side) return null;
+    const n = this.notes[h.note] as Extract<Note, { kind: 'hold' }>;
+    this.holding = null;
+    if (t >= n.end - HOLD_SLACK) { this.judge(h.note, h.grade); return { type: 'simmered', note: h.note, grade: h.grade }; }
+    this.judge(h.note, 'miss');
+    return { type: 'boiled', note: h.note };
+  }
+
   private settle(t: number, grace: number): number[] {
     const missed: number[] = [];
     if (this.pending && t - this.pending.time > CHORD + grace) this.pending = null;
+    const h = this.holding;
+    // A simmer held to its end finishes on its own; the player may let go any time after.
+    if (h && t >= (this.notes[h.note] as Extract<Note, { kind: 'hold' }>).end) {
+      this.holding = null;
+      this.judge(h.note, h.grade);
+      this.simmered.push(h.note);
+    }
     for (let i = this.cursor; i < this.notes.length && this.notes[i]!.time < t; i++) {
       const n = this.notes[i]!;
-      if (n.kind !== 'roll' && this.results[i] === null && i !== this.pending?.note && t - n.time > WINDOWS.bad + grace) {
+      if (isJudged(n) && this.results[i] === null && i !== this.pending?.note && i !== this.holding?.note && t - n.time > WINDOWS.bad + grace) {
         this.judge(i, 'miss'); missed.push(i);
       }
     }
     while (this.cursor < this.notes.length) {
       const n = this.notes[this.cursor]!;
-      if (n.kind === 'roll' ? t < n.end + grace : this.results[this.cursor] === null) break;
+      const open = n.kind === 'roll' || n.kind === 'balloon' ? t < n.end + grace
+        : n.kind === 'hotpan' ? t - n.time <= HOT + grace
+          : this.results[this.cursor] === null;
+      if (open) break;
       this.cursor++;
     }
     return missed;
+  }
+
+  /** An untouched hot pan on this drum within reach of t. */
+  private hotPan(side: Side, t: number) {
+    for (let i = this.cursor; i < this.notes.length; i++) {
+      const n = this.notes[i]!;
+      if (n.time - t > HOT) break;
+      if (n.kind === 'hotpan' && n.side === side && !this.singed.has(i) && Math.abs(t - n.time) <= HOT) return i;
+    }
+    return -1;
   }
 
   /** The roll running at t; its end is exclusive. */
@@ -133,7 +203,7 @@ export class Play {
     for (let i = this.cursor; i < this.notes.length; i++) {
       const n = this.notes[i]!;
       if (n.time > t) break;
-      if (n.kind === 'roll' && t < n.end) return i;
+      if ((n.kind === 'roll' || n.kind === 'balloon') && t < n.end) return i;
     }
     return -1;
   }
@@ -143,6 +213,10 @@ export class Play {
     if (n.kind === 'big' && g !== 'miss') {
       this.pending = { note: i, side, time: t, delta };
       return { type: 'half', note: i, side };
+    }
+    if (n.kind === 'hold' && g !== 'miss') {
+      this.holding = { note: i, side, grade: g };
+      return { type: 'simmer', note: i, grade: g, side };
     }
     this.judge(i, g);
     return { type: 'judged', note: i, grade: g, delta, side };
@@ -167,7 +241,7 @@ export class Play {
 
   /** S/A/B/C, or a full combo. */
   get rank() {
-    if (this.counts.miss === 0 && this.counts.great + this.counts.good === this.judgedCount) return 'FULL COMBO';
+    if (this.counts.miss === 0 && this.singed.size === 0 && this.counts.great + this.counts.good === this.judgedCount) return 'FULL COMBO';
     const acc = (this.counts.great + this.counts.good / 2) / Math.max(1, this.judgedCount);
     return acc >= 0.9 ? 'S' : acc >= 0.75 ? 'A' : acc >= 0.55 ? 'B' : 'C';
   }

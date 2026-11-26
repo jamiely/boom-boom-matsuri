@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { generateChart, songSeconds, stepSeconds, type Note } from './chart';
+import { TIERS, generateChart, songSeconds, stepSeconds, type Note } from './chart';
+import { botInputs } from './bot';
+import { SONGS } from '../songs';
 import { LATE, Play, WINDOWS } from './play';
 import { SongClock, beatError, parseOffsets, tapStats } from './clock';
 import { pancakes } from '../songs/pancakes';
@@ -110,6 +112,54 @@ describe('judgement windows', () => {
   });
 });
 
+describe('simmer, knead and hot pan', () => {
+  const hold = (time: number, end: number): Note => ({ kind: 'hold', side: 'left', time, end, step: 0 });
+
+  it('a simmer is graded at its head and counts only when held to the end', () => {
+    const held = new Play([hold(1, 2)]);
+    expect(held.press('left', 1.01)).toMatchObject({ type: 'simmer', grade: 'great' });
+    expect(held.counts.great).toBe(0);
+    expect(held.tick(1.5)).toEqual([]);
+    held.tick(2.01);
+    expect(held.release('left', 2.02)).toBeNull();
+    expect(held.counts.great).toBe(1);
+    expect(held.simmered).toEqual([0]);
+    const early = new Play([hold(1, 2)]);
+    early.press('left', 1);
+    expect(early.release('left', 1.5)).toMatchObject({ type: 'boiled' });
+    expect(early.counts.miss).toBe(1);
+    const slack = new Play([hold(1, 2)]);
+    slack.press('left', 1);
+    expect(slack.release('left', 1.92)).toMatchObject({ type: 'simmered', grade: 'great' });
+  });
+
+  it('kneading pops the dough after enough presses of either drum, and is never a miss', () => {
+    const play = new Play([{ kind: 'balloon', time: 1, end: 2, need: 3, step: 0 }, tap(3)]);
+    expect(play.press('left', 1.1)).toMatchObject({ type: 'knead', count: 1, popped: false });
+    play.press('right', 1.2);
+    expect(play.press('left', 1.3)).toMatchObject({ type: 'knead', count: 3, popped: true });
+    expect(play.press('left', 1.4)).toBeNull();
+    play.tick(2.5);
+    expect(play.counts.miss).toBe(0);
+    expect(play.judgedCount).toBe(1);
+  });
+
+  it('touching a hot pan breaks the combo and spoils the full combo; leaving it alone costs nothing', () => {
+    const notes: Note[] = [tap(1), { kind: 'hotpan', side: 'right', time: 1.5, step: 0 }, tap(2)];
+    const touched = new Play(notes);
+    touched.press('left', 1);
+    expect(touched.press('right', 1.52)).toMatchObject({ type: 'singed', note: 1 });
+    expect(touched.combo).toBe(0);
+    touched.press('left', 2);
+    expect(touched.counts).toEqual({ great: 2, good: 0, miss: 0 });
+    expect(touched.rank).not.toBe('FULL COMBO');
+    const clean = new Play(notes);
+    clean.press('left', 1); clean.press('left', 2); clean.tick(9);
+    expect(clean.rank).toBe('FULL COMBO');
+    expect(clean.finished).toBe(true);
+  });
+});
+
 describe('song clock', () => {
   it('judges a press by its event timestamp, not by the frame that handles it', () => {
     const clock = new SongClock(10, 0.02);
@@ -132,6 +182,28 @@ describe('song clock', () => {
     expect(parseOffsets('{"input":9}')).toEqual({ input: 0, visual: 0 });
     expect(parseOffsets('nope')).toEqual({ input: 0, visual: 0 });
   });
+});
+
+describe('every chart can be full-combo\'d by the bot', () => {
+  for (const song of SONGS) for (const tier of TIERS) {
+    it(`${song.id} ${tier}`, () => {
+      const notes = generateChart(song, tier);
+      const play = new Play(notes);
+      for (const input of botInputs(notes)) {
+        play.tick(input.time);
+        if (input.down) play.press(input.side, input.time); else play.release(input.side, input.time);
+      }
+      play.tick(1e9);
+      expect(play.counts.miss).toBe(0);
+      expect(play.singed.size).toBe(0);
+      expect(play.rank).toBe('FULL COMBO');
+      expect(play.cleared).toBe(true);
+      expect([...notes.entries()].filter(([, n]) => n.kind === 'balloon').every(([i]) => play.popped.has(i))).toBe(true);
+      // Notes stay readable: no two judged notes closer than a 16th, and nothing hides inside a roll, knead or simmer.
+      for (let i = 1; i < notes.length; i++) expect(notes[i]!.time).toBeGreaterThan(notes[i - 1]!.time);
+      for (const n of notes) if ('end' in n) expect(notes.some(m => m.time > n.time && m.time < n.end)).toBe(false);
+    });
+  }
 });
 
 describe('charts come from the song', () => {

@@ -212,6 +212,7 @@ export class Game {
       this.milestone(play.combo, now);
       return;
     }
+    if (hit.type !== 'judged') return;
     this.hitTimes.set(hit.note, now);
     if (hit.grade === 'miss') {
       this.audio.hit('miss');
@@ -520,7 +521,7 @@ export class Game {
         this.punchMascot('left');
         this.react(play.press('left', n.time), 'left');
         this.react(play.press('right', n.time + 0.01), 'right');
-      } else {
+      } else if (n.kind === 'roll') {
         for (let k = n.time; k < n.end; k += 0.06) { const side: Side = Math.round(k / 0.06) % 2 ? 'left' : 'right'; this.react(play.press(side, k), side); }
       }
       this.botNext++;
