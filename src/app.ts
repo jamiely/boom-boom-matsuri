@@ -499,12 +499,12 @@ export class Game {
       st.label(`${Math.round(value * u)}`, W - 200, 600 + i * 80, 52, color, 0, 'right', 240);
     });
     const su = s.skipped ? 1 : Math.max(0, Math.min(1, (age - 2.4) / 0.8));
-    if (su > 0) st.label(Math.round(play.score * su).toLocaleString('en-US'), W / 2, 1150, 110, C.cream);
+    if (su > 0) st.label(Math.round(play.score * su).toLocaleString('en-US'), W / 2, 1090, 110, C.cream);
     if (su >= 1) {
       const r = play.rank;
-      st.label(r, W / 2, 1310, r.length > 2 ? 110 : 170, r === 'C' ? '#a9b6ff' : C.gold, -0.1);
+      st.label(r, W / 2, 1230, r.length > 2 ? 110 : 170, r === 'C' ? '#a9b6ff' : C.gold, -0.1);
     }
-    if (age > 1.5) st.label(s.skipped ? 'DRUM: COOK AGAIN   START: MENU' : 'DRUM: SKIP', W / 2, 1560, 34, C.cream);
+    if (age > 1.5) st.label(s.skipped ? 'DRUM: COOK AGAIN   START: MENU' : 'DRUM: SKIP', W / 2, 1340, 38, C.cream);
     if (!s.skipped && age > 4) s.skipped = true;
   }
 

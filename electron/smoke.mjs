@@ -32,9 +32,12 @@ export function prepareSmoke(win, projectRoot) {
   return async () => {
     await win.loadURL('bbm://app/index.html?test');
     win.show();
-    await waitFor(() => evaluate('Boolean(window.bbm?.ready)'), 'song rendered');
+    await waitFor(() => evaluate('Boolean(window.bbm?.ready)'), 'songs rendered', 60_000);
     await press('J');
     await waitFor(async () => (await evaluate('window.bbm.screen.name')) === 'select', 'a drum opens song select');
+    // Start picks the song (the first one), then the tier, which begins it.
+    await press('C');
+    await waitFor(async () => (await evaluate('window.bbm.screen.pick')) === 'tier', 'start picks the song');
     await press('C');
     await waitFor(async () => (await evaluate('window.bbm.screen.name')) === 'play', 'start begins the song');
     assert.equal(await evaluate('window.bbm.audio.ctx.state'), 'running');

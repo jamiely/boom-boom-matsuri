@@ -120,7 +120,12 @@ A session is **3 songs**. Clearing all three unlocks a **bonus song**.
 
 - Notes scroll **top to bottom**. A horizontal Taiko-style lane would be only about 1.2 s of read time across 1050 px;
   vertically there is about 2 s.
-- The hit circle sits at about 72% of the height, so the critters and the crowd own the bottom band.
+- **Solo uses a Guitar Hero-style perspective highway** (milestone 2a, after the user asked to use more of the screen):
+  the BOOM and PIK lanes sit side by side and fill the width; notes appear at the far end and grow as they come down
+  to the hit line at about 66% of the height. The view always shows 1.9 s of song, whatever the tempo. BIG notes are
+  pancakes spanning both lanes; whisks and kneads span both; simmers and hot pans sit in their drum's lane.
+- The chef, the counter and the dish own the band under the hit line, and judgement stamps go there too, so nothing
+  covers incoming notes.
 - Each player's half matches the physical side of their controller.
 
 ## 1-button charts: keeping one button interesting
@@ -279,7 +284,7 @@ These are generous, because this is an arcade cabinet with casual players.
 - **High scores:**
   - a top-10 table of session totals, one each for **Solo**, **Versus** (best player) and **Co-op** (team);
   - a per-song best on song select.
-  - Initials use Glowfall's one-button `InitialsEntry`: tap to cycle a letter, hold 0.6 s to lock it. In 2P both
+  - Initials use Glowfall's one-button `InitialsEntry`: tap to cycle a letter, hold 0.35 s to lock it. In 2P both
     players enter at once, each on their own drum.
 - **Song select with one button:** tap = next song, hold = pick; then tap cycles the tier and hold confirms.
   In 2P, either player's drum drives it.

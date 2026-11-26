@@ -5,19 +5,30 @@ stall at a night matsuri. Red BOOM notes are the left drum, teal PIK notes the r
 both drums together. The design is in [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md), the plan and decisions in
 [docs/ASSESSMENT.md](docs/ASSESSMENT.md).
 
-**Status: milestone 1 (timing first).** One song (Flip Flop Pancakes, 120 BPM) in Solo, at three tiers:
+**Status: milestone 2a.** Solo, four songs, each at Snack, Lunch and Feast:
 
-- calibration and a button test;
-- a results screen with the song-clear celebration;
-- retry that starts fresh.
+| Song | BPM | Dish | Features |
+| --- | --- | --- | --- |
+| Flip Flop Pancakes | 120 | fluffy pancakes | chops, flips, whisks |
+| Midnight Miso Simmer | 84 | miso soup | simmer holds, kneading |
+| Yakisoba Toss-Up | 150 | yakisoba | fast BOOM-PIK runs, whisks, hot pans |
+| Birthday Cake Finale | 170 | festival cake | flips, kneads, whisks |
 
-Versus and Co-op, more songs and the full art come in milestones 2 and 3.
+- **Highway:** notes come down a Guitar Hero-style perspective highway, with the BOOM lane on the left and the PIK lane
+  on the right. A note is on the hit line exactly when it is heard; judging stays on the audio clock.
+- **Notes:** chop (tap a drum), FLIP (both drums), whisk (mash), simmer (hold its drum to the end), knead (mash until
+  the dough pops) and hot pan (don't press its drum).
+- **The chef** (Bonbon) has his own animation for each: chop, pan flip, whisk, simmer, knead, a singed smoky face on a
+  hot pan, a miss wince, an idle beat bounce and combo hype. `?chefs=1` shows the gallery.
+- Calibration, a button test, a results celebration and a fresh retry.
+
+Versus and Co-op come next (see the assessment).
 
 ## Controls
 
 | Key | Cabinet button | Action |
 | --- | --- | --- |
-| **F** (or ←, or tap the left half) | P1 huge button | left drum (BOOM); menus: tap = next, hold 0.6 s = pick |
+| **F** (or ←, or tap the left half) | P1 huge button | left drum (BOOM); menus: tap = next, hold 0.35 s = pick |
 | **J** (or →, or tap the right half) | P2 huge button | right drum (PIK) |
 | **C** | P1 start | start, confirm; hold 1.5 s to exit (AHK hook) |
 | **V** | P2 start | start, confirm; hold 1.5 s to exit (AHK hook) |
@@ -40,7 +51,7 @@ Desktop `--fullscreen` starts fullscreen; Escape quits. Key repeats never count 
 
 1. Tap either drum on 16 clicks. It shows the median offset and the spread (σ), and sets the input offset. The drums
    then nudge it by ±5 ms, and start moves to step 2.
-2. Notes scroll onto the circle on each click. Nudge the picture offset until they land as the click sounds. Start
+2. Notes come down the same highway as in a song and cross the hit line on each click. Nudge the picture offset until they land as the click sounds. Start
    saves.
 
 Offsets live in Local Storage under `bbm-offsets`.
