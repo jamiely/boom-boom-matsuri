@@ -27,9 +27,9 @@ const TIER_NAMES: Record<Tier, string> = { snack: 'SNACK', lunch: 'LUNCH', feast
 /** One-button menus: a tap moves on, a hold this long (ms) picks. */
 export const HOLD_MS = 350;
 /** Judgement stamps sit under each drum target, in the stall band, so they never cover incoming notes. */
-const STAMP_Y = HIT.y + 140;
+const STAMP_Y = HIT.y + 125;
 /** Big centre stamps (flips, pops, whisk counts, combo milestones) go in the stall band too, over the chef. */
-const BIG_Y = HIT.y + 160;
+const BIG_Y = HIT.y + 105;
 /** The chef stands on the counter under the hit line. */
 const CHEF = { x: W / 2, y: 1690, scale: 0.92 };
 
@@ -273,7 +273,7 @@ export class Game {
       this.lit = { left: performance.now(), right: performance.now() };
       fx.burst(HIT.x, y, now, '#f2bd62', 26, 'slice', 1000);
       fx.ring(HIT.left, y, now, C.gold, 140); fx.ring(HIT.right, y, now, C.gold, 140);
-      fx.stamp(hit.grade === 'great' ? 'SIZZLE!!' : 'FLIP!', HIT.x, BIG_Y, now, C.gold, hit.grade === 'great' ? 130 : 104, 'ジュワー!');
+      fx.stamp(hit.grade === 'great' ? 'SIZZLE!!' : 'FLIP!', HIT.x, BIG_Y, now, C.gold, hit.grade === 'great' ? 104 : 90, 'ジュワー!');
       this.milestone(play.combo, now);
       return;
     }
@@ -316,7 +316,7 @@ export class Game {
       if (combo !== n) continue;
       this.audio.hit('hey');
       this.juice.fire('milestone', 1);
-      this.stage.fx.stamp(word, W / 2, BIG_Y + 40, now, C.pink, 130, sub, 1.1);
+      this.stage.fx.stamp(word, W / 2, BIG_Y, now, C.pink, 110, sub, 1.1);
       this.stage.fx.burst(W / 2, BIG_Y, now, C.mint, 40, 'confetti', 900);
     }
   }

@@ -7,11 +7,11 @@ export const HIGHWAY = {
   /** Screen centre of the highway. */
   cx: 525,
   /** The hit line, where a note is when its time is heard. */
-  hitY: 1190,
+  hitY: 1110,
   /** The vanishing point (off the top of the screen, so the far end is not a pin-prick). */
   vpY: -420,
   /** The far end of the highway on screen. */
-  farY: 175,
+  farY: 170,
   /** Full highway width at the hit line; each drum lane is half of it. */
   width: 900,
   /** Seconds of song shown between the far end and the hit line, the same for every tempo. */
