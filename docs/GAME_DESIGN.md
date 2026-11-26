@@ -335,6 +335,29 @@ touch the song clock**: they only freeze the visual layer for one or two frames.
 | Fever | a striped cut-in with the mascot yelling "MATSURI TIME!!" (お祭りだー!), then fireworks |
 | Miss | a quiet "bonk" and a sweat drop; misses are never punished loudly |
 
+### Cabinet-wide lessons (from Glowfall feedback)
+
+1. **Every drum hit is juicy and layered.**
+   - Sound: a body thump, a stick click, a short air puff and a crowd "hup" on GREAT. No thin blips.
+   - Visual recoil: the mascot squashes, the drum skin puffs out a ring, and the camera kicks toward the hit side by
+     a few pixels.
+2. **Song clear is a Peggle-level celebration.** The trigger is FESTIVAL CLEARED!!, the session clear, or a full
+   combo. It has:
+   - a synthesized choir and brass swell on a public-domain tune (Ode to Joy for a session clear, a festival-flute
+     fanfare for a song clear);
+   - volleys of fireworks erupting from the bottom of the screen;
+   - a confetti storm;
+   - every critter and the crowd cheering;
+   - a giant hanko stamp, shake and zoom;
+   - a score tally that counts up line by line.
+   Any drum skips it after 1.5 s. The end of Fever gets a smaller version of the same.
+3. **Retry and continue start fresh.** "Play again" and the next session reset the score, combo, gauges, fever, chart
+   cursor, song clock and critters. A core test plays a song partway, retries, and asserts a fresh state, with the
+   song restarting at its first beat.
+4. **One theme drives it all.** Lantern Night shapes the backgrounds, the mascots and the celebration: lanterns,
+   fireworks and the festival crowd.
+5. **WIP screenshots show gameplay**: notes scrolling, hits and Fever. Not menus.
+
 ### Sound
 
 - Hit sounds are tuned so you can **hear** which drum you hit: BOOM is a deep festival drum, PIK a bright rim click.
