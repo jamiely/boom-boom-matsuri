@@ -1,0 +1,7 @@
+/* Dela Gothic One (SIL OFL 1.1, see fonts/DelaGothicOne-OFL.txt), copied from Glowfall. */
+@font-face { font-family: 'Dela Gothic One'; src: url('./fonts/DelaGothicOne-subset.woff2') format('woff2'); font-display: block; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #2b1533; overflow: hidden; touch-action: none; user-select: none; }
+#app { width: 100vw; height: 100dvh; display: grid; place-items: center; }
+canvas { display: block; }
