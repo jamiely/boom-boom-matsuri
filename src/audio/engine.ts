@@ -7,7 +7,7 @@ export class AudioEngine {
   private master = this.ctx.createGain();
   private hits = this.ctx.createGain();
   private source: AudioBufferSourceNode | null = null;
-  /** Bus for sounds a screen schedules ahead (metronome, fanfare); silence() drops it with everything pending on it. */
+  /** Bus for sounds a screen schedules ahead (metronome, clear cheer); silence() drops it with everything pending on it. */
   private scheduled: GainNode;
   muted = localStorage.getItem('bbm-muted') === '1';
 
@@ -77,39 +77,21 @@ export class AudioEngine {
     else inst.block(this.ctx, out, t, 0.4);
   }
 
-  /** The song-clear swell: Ode to Joy (public domain) on plucks and flute, a choir pad, claps and a crowd cheer. */
-  fanfare() {
+  /**
+   * The song-clear noise, with no melody: the song itself was the music. Pot-lid crashes and sizzles, a big drum hit,
+   * a roll of claps and the crowd cheering.
+   */
+  cheer() {
     this.silence();
-    const t0 = this.ctx.currentTime + 0.05, out = this.scheduled, beat = 0.24;
-    const D = 293.66, f = (semi: number) => D * 2 ** (semi / 12);
-    // F# F# G A | A G F# E | D D E F# | F#. E E-
-    const tune: [number, number][] = [[4, 1], [4, 1], [5, 1], [7, 1], [7, 1], [5, 1], [4, 1], [2, 1], [0, 1], [0, 1], [2, 1], [4, 1], [4, 1.5], [2, 0.5], [2, 2]];
-    let t = t0;
-    for (const [semi, len] of tune) {
-      inst.pluck(this.ctx, out, t, f(semi + 12), len * beat);
-      inst.pluck(this.ctx, out, t, f(semi), len * beat);
-      t += len * beat;
-    }
-    for (const [i, chord] of [[0, [0, 4, 7]], [8, [-5, 2, 7]], [12, [-3, 0, 4]]] as const) {
-      for (const semi of chord) this.choir(t0 + i * beat, f(semi), 4 * beat);
-    }
-    this.choir(t, f(0), 1.6); this.choir(t, f(4), 1.6); this.choir(t, f(7), 1.6); this.choir(t, f(12), 1.6);
-    for (let i = 0; i < 16; i += 2) inst.clap(this.ctx, out, t0 + i * beat, 0.6);
-    inst.boom(this.ctx, out, t, 1.4);
-    for (let i = 0; i < 4; i++) inst.hey(this.ctx, out, t + i * 0.09, 1.4);
-  }
-
-  /** An "aah" pad: two detuned saws through a vowel formant. */
-  private choir(at: number, freq: number, length: number) {
-    for (const d of [-8, 9]) {
-      const o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-      o.type = 'sawtooth'; o.frequency.value = freq; o.detune.value = d;
-      f.type = 'bandpass'; f.frequency.value = 850; f.Q.value = 1.6;
-      g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.06, at + 0.12);
-      g.gain.setTargetAtTime(0.0001, at + length, 0.15);
-      o.connect(f).connect(g).connect(this.scheduled);
-      o.start(at); o.stop(at + length + 0.8);
-    }
+    const t0 = this.ctx.currentTime + 0.05, out = this.scheduled;
+    inst.boom(this.ctx, out, t0, 1.4);
+    inst.pik(this.ctx, out, t0 + 0.01, 1.2);
+    for (let i = 0; i < 3; i++) inst.clap(this.ctx, out, t0 + 0.02 + i * 0.03, 1);
+    inst.sizzle(this.ctx, out, t0 + 0.05, 3, true);
+    for (let i = 0; i < 4; i++) inst.hey(this.ctx, out, t0 + 0.1 + i * 0.09, 1.4);
+    // Scattered applause and lid clangs while the tally counts up.
+    for (let i = 0; i < 18; i++) inst.clap(this.ctx, out, t0 + 0.4 + i * 0.11 + Math.random() * 0.05, 0.35 + Math.random() * 0.3);
+    for (const d of [0.9, 1.6]) { inst.boom(this.ctx, out, t0 + d, 1); inst.sizzle(this.ctx, out, t0 + d, 2.5, true); }
   }
 
   /** A metronome click at context time t, for calibration. */

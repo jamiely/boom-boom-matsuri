@@ -378,8 +378,8 @@ touch the song clock**: they only freeze the visual layer for one or two frames.
      a few pixels.
 2. **Song clear is a Peggle-level celebration.** The trigger is FESTIVAL CLEARED!!, the session clear, or a full
    combo. It has:
-   - a synthesized choir and brass swell on a public-domain tune (Ode to Joy for a session clear, a festival-flute
-     fanfare for a song clear);
+   - no finale music: this is a music game, so the song itself is the payoff (user, 2026-11-26). The clear plays
+     only noise: a big drum hit, pot-lid crashes, sizzles, applause and the crowd cheering;
    - volleys of fireworks erupting from the bottom of the screen;
    - a confetti storm;
    - the finished dish is revealed under a cloche, and fireworks shoot from the stoves;

@@ -330,7 +330,7 @@ export class Game {
     const now = performance.now();
     this.screen = { name: 'results', at: now, cleared: play.cleared, skipped: false };
     if (play.cleared) {
-      this.audio.fanfare();
+      this.audio.cheer();
       this.juice.fire('clear', 1);
     }
   }
