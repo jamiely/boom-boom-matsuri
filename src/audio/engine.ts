@@ -77,6 +77,15 @@ export class AudioEngine {
     else inst.block(this.ctx, out, t, 0.4);
   }
 
+  /** A knead press: a doughy squish whose pitch climbs with progress (0..1). */
+  knead(progress: number) {
+    const t = this.ctx.currentTime, out = this.hits;
+    inst.squish(this.ctx, out, t, 180 + progress * 520);
+  }
+
+  /** A knead that ran out of time: the dough sags with a falling raspberry. */
+  deflate() { inst.raspberry(this.ctx, this.hits, this.ctx.currentTime); }
+
   /**
    * The song-clear noise, with no melody: the song itself was the music. Pot-lid crashes and sizzles, a big drum hit,
    * a roll of claps and the crowd cheering.

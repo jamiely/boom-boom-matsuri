@@ -5,7 +5,8 @@ import { mkdir } from 'node:fs/promises';
 
 const [url = 'http://127.0.0.1:5173/', out = 'captures', times = '6,17,27,52', song = '0', tier = '1', width = '1050', height = '1680'] = process.argv.slice(2);
 await mkdir(out, { recursive: true });
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+// No sound output: screenshots don't need it, and a stalled host audio device would freeze the song clock.
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] });
 const page = await browser.newPage({ viewport: { width: Number(width), height: Number(height) } });
 const errors = [];
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });

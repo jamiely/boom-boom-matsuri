@@ -59,6 +59,11 @@ export class Game {
   private botQueue: BotInput[] = [];
   private botNext = 0;
   private pointerSides = new Map<number, Side>();
+  /** Last knead press (s), for the dough's squish; kneads already reported as too slow. */
+  private kneadAt = -1;
+  private kneadsEnded = new Set<number>();
+  /** The first knead of a session gets a callout; a session is everything until the title screen. */
+  private kneadTaught = false;
   private lastSong = 0;
   private lastTier = 1;
   private lastFrame = performance.now();
@@ -118,7 +123,7 @@ export class Game {
     if (s.name === 'calibrate') { this.calibratePress(b, stamp); return; }
     if (b === 'start1' || b === 'start2') {
       if (s.name === 'play') return;
-      if (s.name === 'results') { if (this.canLeaveResults(s)) { this.audio.silence(); this.screen = { name: 'title' }; } return; }
+      if (s.name === 'results') { if (this.canLeaveResults(s)) { this.audio.silence(); this.kneadTaught = false; this.screen = { name: 'title' }; } return; }
       // On the title and song select a start acts when released, so holding both (the operator chord) does nothing.
       const other = b === 'start1' ? KEYS.start2 : KEYS.start1;
       if (this.held.has(other)) this.startChord = true;
@@ -213,6 +218,8 @@ export class Game {
     this.lit = { left: -1e9, right: -1e9 };
     this.botQueue = this.autoplay ? botInputs(session.play.notes) : [];
     this.botNext = 0;
+    this.kneadsEnded.clear();
+    this.kneadAt = -1;
     this.screen = { name: 'play' };
   }
 
@@ -241,16 +248,18 @@ export class Game {
       return;
     }
     if (hit.type === 'knead') {
-      this.audio.hit('roll');
+      // A squish that climbs in pitch with every press, so you hear the dough getting closer.
+      this.audio.knead(hit.count / hit.need);
       this.act('knead', side);
+      this.kneadAt = now;
       this.juice.fire('hit', 1, dir);
-      fx.burst(HIT.x, y - 60, now, '#f7e3c2', 3, 'slice', 300);
+      fx.burst(HIT.x, y - 70, now, '#f7e3c2', 4, 'slice', 320);
       if (hit.popped) {
         this.audio.hit('big');
         this.juice.fire('big', 1);
         fx.burst(HIT.x, y - 80, now, '#e8a54b', 26, 'slice', 950);
         fx.burst(HIT.x, y - 80, now, C.gold, 20, 'confetti', 800);
-        fx.stamp('POP!!', HIT.x, BIG_Y, now, C.lanternHot, 130, 'パン!', 0.8);
+        fx.stamp('LOAF!!', HIT.x, BIG_Y, now, C.lanternHot, 130, 'パン!', 0.8);
       }
       return;
     }
@@ -430,6 +439,20 @@ export class Game {
     this.chef.whisking = activeNote?.kind === 'roll';
     if (!this.chef.whisking) this.chef.bowl = Math.max(0, this.chef.bowl - this.frameDt * 0.5);
     this.chef.dough = activeNote?.kind === 'balloon' ? Math.min(1, (play.kneads.get(active) ?? 0) / activeNote.need) : 0;
+    // A knead whose time ran out before the dough popped deflates: too slow.
+    for (let i = Math.max(0, play.cursor - 4); i < play.notes.length && play.notes[i]!.time < t; i++) {
+      const n = play.notes[i]!;
+      if (n.kind !== 'balloon' || t < n.end || this.kneadsEnded.has(i)) continue;
+      this.kneadsEnded.add(i);
+      this.kneadTaught = true;
+      if (!play.popped.has(i)) {
+        this.audio.deflate();
+        this.act('miss', 'both');
+        stage.fx.stamp('TOO SLOW', HIT.x, BIG_Y, now, '#a9b6ff', 96, 'しぼんだ…', 0.9);
+      }
+    }
+    // The first knead of a session carries a "mash the drums" callout until it ends.
+    const teach = this.kneadTaught ? -1 : play.notes.findIndex((n, i) => n.kind === 'balloon' && !this.kneadsEnded.has(i));
     this.chef.simmering = play.holding !== null;
     this.chef.hype = play.combo >= 50 ? 3 : play.combo >= 25 ? 2 : play.combo >= 10 ? 1 : 0;
     const g = stage.g;
@@ -440,7 +463,8 @@ export class Game {
     stage.highway(tv, beatLen, { left: (performance.now() - this.lit.left) / 160, right: (performance.now() - this.lit.right) / 160 });
     stage.notes(play.notes.map((note, i) => ({
       note, result: play.results[i] ?? null, holding: play.holding?.note === i,
-      progress: note.kind === 'balloon' ? (play.kneads.get(i) ?? 0) / note.need : undefined, popped: play.popped.has(i), singed: play.singed.has(i),
+      kneads: play.kneads.get(i), squish: Math.max(0, 1 - (now - this.kneadAt) / 0.14), callout: i === teach,
+      popped: play.popped.has(i), singed: play.singed.has(i),
     })), tv, now);
     stage.counter(Math.max(0, beat));
     const judgedSoFar = play.counts.great + play.counts.good;

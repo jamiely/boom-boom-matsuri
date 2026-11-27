@@ -108,6 +108,22 @@ export function pluck(ctx: BaseAudioContext, out: AudioNode, at: number, freq: n
   }
 }
 
+/** A knead squish: a soft thud plus a short upward chirp at `freq`, so successive presses climb. */
+export function squish(ctx: BaseAudioContext, out: AudioNode, at: number, freq: number) {
+  osc(ctx, out, at, 'sine', 110, 60, 0.08, 0.5, 0.14);
+  burst(ctx, out, at, 0.25, 0.06, 'lowpass', 900);
+  osc(ctx, out, at, 'triangle', freq, freq * 1.5, 0.06, 0.22, 0.09);
+}
+
+/** A deflating raspberry: a buzzy saw sliding down through a low filter. */
+export function raspberry(ctx: BaseAudioContext, out: AudioNode, at: number) {
+  const o = ctx.createOscillator(), f = ctx.createBiquadFilter();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(220, at); o.frequency.exponentialRampToValueAtTime(70, at + 0.55);
+  f.type = 'lowpass'; f.frequency.value = 700; f.Q.value = 6;
+  o.connect(f).connect(envelope(ctx, out, at, 0.25, 0.6, 0.02));
+  o.start(at); o.stop(at + 0.7);
+}
+
 /** A crowd \"hey!\": three detuned saws through a moving formant. */
 export function hey(ctx: BaseAudioContext, out: AudioNode, at: number, v = 1) {
   for (const d of [0.96, 1, 1.05]) {

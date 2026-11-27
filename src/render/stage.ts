@@ -9,7 +9,11 @@ export const W = 1050, H = 1680;
 export const HIT = { y: HIGHWAY.hitY, left: HIGHWAY.cx + LANE_X.left, right: HIGHWAY.cx + LANE_X.right, x: HIGHWAY.cx };
 const FONT = "'Dela Gothic One', 'Arial Black', 'Hiragino Sans', sans-serif";
 
-export interface NoteView { note: Note; result: Grade | null; holding?: boolean; progress?: number; popped?: boolean; singed?: boolean }
+export interface NoteView {
+  note: Note; result: Grade | null; holding?: boolean; popped?: boolean; singed?: boolean;
+  /** Knead: presses so far, a 0..1 squish that decays after each press, and the first-time callout. */
+  kneads?: number; squish?: number; callout?: boolean;
+}
 
 /** Plain-but-juicy Canvas 2D stage for the 1050×1680 portrait screen. */
 export class Stage {
@@ -148,8 +152,8 @@ export class Stage {
       if (dt > HIGHWAY.look || end < -0.3) continue;
       if (note.kind === 'roll') { this.whiskBand(Math.max(0, dt), end, now); continue; }
       if (note.kind === 'balloon') {
-        if (v.popped || end < 0) continue;
-        this.dough(Math.max(0, dt), end, v.progress ?? 0, now);
+        if (v.popped || end < -0.25) continue;
+        this.dough(Math.max(0, dt), end, note.end - note.time, v.kneads ?? 0, note.need, v.squish ?? 0, v.callout ?? false, now);
         continue;
       }
       if (note.kind === 'hold') {
@@ -222,19 +226,67 @@ export class Stage {
     if (a.s > 0.3) this.label('WHISK!!', a.x, a.y - 80 * a.s, 64 * a.s, C.lanternHot);
   }
 
-  /** A knead balloon: a dough ball that waits on the hit line and puffs up with every press. */
-  private dough(head: number, tail: number, progress: number, now: number) {
-    const g = this.g, a = project(head), b = project(Math.min(tail, HIGHWAY.look));
-    g.strokeStyle = 'rgba(43,21,51,0.35)'; g.lineWidth = 10 * a.s; g.setLineDash([16, 12]);
-    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
-    const r = (80 + progress * 70) * a.s, wob = Math.sin(now * 14) * 0.06 * progress;
-    g.save(); g.translate(a.x, a.y - r * 0.4); g.scale(1 + wob, 1 - wob);
-    g.fillStyle = '#f7e3c2'; g.strokeStyle = C.ink; g.lineWidth = Math.max(3, 10 * a.s);
+  /**
+   * A knead: one dough ball (no band, unlike a whisk's cream band or a simmer's steam ribbon) on a round board across
+   * both lanes. It says KNEAD ×N with the presses left, shows both drums bouncing (either drum counts), and once it
+   * reaches the hit line it sits there with a ring that runs out with the time left. Each press squishes and puffs it.
+   */
+  private dough(head: number, tail: number, length: number, kneads: number, need: number, squish: number, callout: boolean, now: number) {
+    const g = this.g, a = project(head), s = a.s, progress = Math.min(1, kneads / need), left = Math.max(0, need - kneads);
+    const live = head <= 0, deflate = tail < 0 ? Math.min(1, -tail / 0.2) : 0;
+    const cy = a.y - 70 * s;
+    // The board: a wooden round under the dough
+    g.fillStyle = '#b9773f'; g.strokeStyle = C.ink; g.lineWidth = Math.max(3, 9 * s);
+    g.beginPath(); g.ellipse(a.x, a.y, 230 * s, 58 * s, 0, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(255,241,214,0.5)';
+    for (let k = 0; k < 7; k++) { g.beginPath(); g.arc(a.x + Math.cos(k * 2.3) * 160 * s, a.y + Math.sin(k * 1.7) * 28 * s, 5 * s, 0, 7); g.fill(); }
+    // Time left: a ring around the dough that empties while it waits on the line
+    const ringR = 150 * s;
+    if (live && deflate === 0) {
+      const u = Math.max(0, Math.min(1, tail / length));
+      g.strokeStyle = 'rgba(43,21,51,0.5)'; g.lineWidth = 16 * s; g.beginPath(); g.arc(a.x, cy, ringR, 0, 7); g.stroke();
+      g.strokeStyle = u < 0.3 ? C.boom : C.lanternHot; g.lineWidth = 10 * s;
+      g.beginPath(); g.arc(a.x, cy, ringR, -Math.PI / 2, -Math.PI / 2 + u * Math.PI * 2); g.stroke();
+    }
+    // The dough: puffs with progress, squishes flat on each press, sags when it deflates
+    const r = (82 + progress * 60) * s * (1 - deflate * 0.55), sq = squish * 0.28 + Math.sin(now * 14) * 0.03 * progress;
+    g.save(); g.translate(a.x, cy + r * 0.15 * squish); g.scale(1 + sq + deflate * 0.4, 1 - sq - deflate * 0.35);
+    g.fillStyle = deflate ? '#d9c6a8' : '#f7e3c2'; g.strokeStyle = C.ink; g.lineWidth = Math.max(3, 10 * s);
     g.beginPath(); g.ellipse(0, 0, r, r * 0.85, 0, 0, 7); g.fill(); g.stroke();
+    // Fist prints from the kneading
+    g.fillStyle = 'rgba(185,119,63,0.35)';
+    for (let k = 0; k < Math.min(kneads, 6); k++) { g.beginPath(); g.ellipse(Math.cos(k * 2.1) * r * 0.5, Math.sin(k * 2.1) * r * 0.35, r * 0.14, r * 0.09, k, 0, 7); g.fill(); }
     g.fillStyle = 'rgba(255,190,190,0.7)'; g.beginPath(); g.ellipse(-r * 0.5, r * 0.15, r * 0.16, r * 0.1, 0, 0, 7); g.ellipse(r * 0.5, r * 0.15, r * 0.16, r * 0.1, 0, 0, 7); g.fill();
     g.restore();
-    this.face(a.x, a.y - r * 0.4, r * 0.55, null, progress > 0.6 ? 'excited' : 'happy', 0);
-    if (a.s > 0.3) this.label('KNEAD!!', a.x, a.y - r * 1.4 - 20 * a.s, 60 * a.s, C.cream);
+    this.face(a.x, cy, r * 0.55, null, deflate ? 'dizzy' : progress > 0.6 ? 'excited' : 'happy', squish);
+    if (deflate) return;
+    // Either drum: a red and a teal drum bouncing fast on each side of the dough
+    for (const side of [-1, 1]) {
+      const bounce = Math.abs(Math.sin(now * 16 + (side > 0 ? 1.6 : 0))), dx = a.x + side * 205 * s, dy = cy - 10 * s - bounce * 26 * s;
+      g.fillStyle = side < 0 ? C.boom : C.pik; g.strokeStyle = C.ink; g.lineWidth = Math.max(2, 6 * s);
+      g.beginPath(); g.ellipse(dx, dy, 44 * s, 30 * s, 0, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = C.cream; g.beginPath(); g.ellipse(dx, dy - 8 * s, 32 * s, 14 * s, 0, 0, 7); g.fill();
+      // Motion ticks above the bouncing drum
+      g.strokeStyle = C.cream; g.lineWidth = Math.max(2, 5 * s);
+      for (const k of [-1, 0, 1]) { g.beginPath(); g.moveTo(dx + k * 18 * s, dy - 44 * s - (1 - bounce) * 8 * s); g.lineTo(dx + k * 22 * s, dy - 60 * s - (1 - bounce) * 8 * s); g.stroke(); }
+    }
+    // The instruction and the presses left, ticking down
+    if (s > 0.36) {
+      const pop = 1 + squish * 0.25;
+      g.save(); g.translate(a.x, cy - ringR - 40 * s); g.scale(pop, pop);
+      this.label(live ? `MASH! ×${left}` : `KNEAD ×${need}`, 0, 0, 70 * s, live ? C.lanternHot : C.cream, -0.04, 'center', 520 * s);
+      g.restore();
+      if (s > 0.5) this.label('EITHER DRUM', a.x, cy + ringR * 0.55 + 70 * s, 34 * s, C.cream, 0, 'center', 420 * s);
+    }
+    if (callout) {
+      const wob = Math.sin(now * 8) * 0.04;
+      g.save(); g.translate(W / 2, Math.max(330, cy - ringR - 170 * s)); g.rotate(wob);
+      g.fillStyle = C.ink; g.beginPath(); g.roundRect(-330, -58, 660, 116, 30); g.fill();
+      g.strokeStyle = C.lanternHot; g.lineWidth = 6; g.stroke();
+      this.label('MASH THE DRUMS!', 0, -14, 64, C.lanternHot, 0, 'center', 600);
+      this.label('FAST, UNTIL THE DOUGH POPS', 0, 36, 28, C.cream, 0, 'center', 600);
+      g.restore();
+    }
   }
 
   /** A simmer hold: a pot at the head, a ribbon of steam to the tail, in its drum's lane. */
