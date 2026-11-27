@@ -1,7 +1,7 @@
 import { TIERS, songSeconds, type Note, type Side, type Song, type Tier } from './core/chart';
 import { OFFSETS_KEY, SongClock, beatError, parseOffsets, tapStats, type Anchor, type Offsets } from './core/clock';
 import { botInputs, type BotInput } from './core/bot';
-import type { Hit, Release } from './core/play';
+import { LATE, type Hit, type Release } from './core/play';
 import { Session } from './core/session';
 import { AudioEngine } from './audio/engine';
 import { renderSong } from './audio/render';
@@ -123,7 +123,7 @@ export class Game {
     if (s.name === 'calibrate') { this.calibratePress(b, stamp); return; }
     if (b === 'start1' || b === 'start2') {
       if (s.name === 'play') return;
-      if (s.name === 'results') { if (this.canLeaveResults(s)) { this.audio.silence(); this.kneadTaught = false; this.screen = { name: 'title' }; } return; }
+      if (s.name === 'results') { if (this.canLeaveResults(s)) { this.audio.silence(); this.toTitle(); } return; }
       // On the title and song select a start acts when released, so holding both (the operator chord) does nothing.
       const other = b === 'start1' ? KEYS.start2 : KEYS.start1;
       if (this.held.has(other)) this.startChord = true;
@@ -160,6 +160,9 @@ export class Game {
     if (s.name === 'select') { this.selectRelease(); return; }
     if (s.name === 'play' && this.session) this.released(this.session.play.release(side, this.session.clock.pressAt(this.anchor, stamp)));
   }
+
+  /** Back to the title: a new session starts here, so the first knead teaches again. */
+  private toTitle() { this.kneadTaught = false; this.screen = { name: 'title' }; }
 
   private openSelect() { this.screen = { name: 'select', pick: 'song', song: this.lastSong, tier: this.lastTier, holdStart: null }; }
 
@@ -374,7 +377,7 @@ export class Game {
       if (s.step === 'audio' && done) {
         this.save();
         this.screen = { name: 'calibrate', step: 'visual', start: this.scheduleClicks(), errors: [] };
-      } else if (s.step === 'visual') { this.save(); this.audio.silence(); this.screen = { name: 'title' }; }
+      } else if (s.step === 'visual') { this.save(); this.audio.silence(); this.toTitle(); }
       return;
     }
     const nudge = b === 'left' ? -0.005 : 0.005;
@@ -439,10 +442,12 @@ export class Game {
     this.chef.whisking = activeNote?.kind === 'roll';
     if (!this.chef.whisking) this.chef.bowl = Math.max(0, this.chef.bowl - this.frameDt * 0.5);
     this.chef.dough = activeNote?.kind === 'balloon' ? Math.min(1, (play.kneads.get(active) ?? 0) / activeNote.need) : 0;
-    // A knead whose time ran out before the dough popped deflates: too slow.
-    for (let i = Math.max(0, play.cursor - 4); i < play.notes.length && play.notes[i]!.time < t; i++) {
+    // A knead whose time ran out before the dough popped deflates: too slow. It is judged on the same calibrated clock
+    // as presses, with the same late-event grace, so a press that still counts can never follow a TOO SLOW.
+    const judgedNow = t - this.offsets.input - LATE;
+    for (let i = 0; i < play.notes.length && play.notes[i]!.time < judgedNow; i++) {
       const n = play.notes[i]!;
-      if (n.kind !== 'balloon' || t < n.end || this.kneadsEnded.has(i)) continue;
+      if (n.kind !== 'balloon' || judgedNow < n.end || this.kneadsEnded.has(i)) continue;
       this.kneadsEnded.add(i);
       this.kneadTaught = true;
       if (!play.popped.has(i)) {
@@ -635,7 +640,7 @@ export class Game {
     }
     st.label('Swap F/J in BoomBoomMatsuri.cfg if the sides are wrong', W / 2, 1380, 28, C.cream);
     st.label('leaves after 5 s without a press', W / 2, 1440, 28, 'rgba(255,241,214,0.6)');
-    if (ms - s.last > 5000) this.screen = { name: 'title' };
+    if (ms - s.last > 5000) this.toTitle();
   }
 
   /** Attract and screenshot helper: presses every note perfectly through the real judge. */
