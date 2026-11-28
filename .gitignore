@@ -5,3 +5,22 @@ dist_electron/
 .DS_Store
 coverage/
 captures/
+
+# Private local/audit material and credentials
+.env
+.env.*
+!.env.example
+.agents/
+.playwright-mcp/
+coverage/
+playwright-report/
+test-results/
+dist-electron/
+*.log
+.DS_Store
+secrets/
+rclone.conf
+*.pem
+*.key
+*.p12
+*.pfx

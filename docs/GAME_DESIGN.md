@@ -1,6 +1,6 @@
 # Boom Boom Matsuri: game design (proposal)
 
-A whimsical festival drum rhythm game for the Vermilion cabinet's portrait monitor (1050×1680). Play it alone with
+A whimsical festival drum rhythm game for a portrait display. Play it alone with
 both huge buttons, one per hand, or with two players on one huge button each.
 
 **Theme (the user chose it): cooking at a festival.** Each player runs a food stall at a summer night matsuri, and the
@@ -15,7 +15,7 @@ characters, names, art, songs, fonts or "don/ka" call words.
 
 - Working name: **Boom Boom Matsuri** (folder and repo `boom-boom-matsuri`, GitHub `jamiely/boom-boom-matsuri`).
 - Stack: the same as the other cabinet games. Vite, TypeScript, Three.js, an Electron portable Windows build, a
-  GitHub `latest` release from `main`, `--fullscreen`, F11, and daily updates through `electron-games.json`.
+  GitHub `latest` release from `main`, `--fullscreen`, F11, and offline play.
 
 > **Reading of the request.** "1 player using button each" is read as **one player using both huge buttons, one per
 > hand** (left controller = left hand, right controller = right hand). "2 players using 1 button each" is read as each
@@ -24,43 +24,11 @@ characters, names, art, songs, fonts or "don/ka" call words.
 
 ## Controls and cabinet mapping
 
-### What Vermilion has today
+### Keyboard controls
 
-These were read from the live profiles in `C:\Users\arcade\Documents\JoyToKey\*.cfg` over SSH. The values are
-JoyToKey virtual-key codes: `20` Space, `43` C, `25` Left, `27` Right, `12:73` Alt+F4.
-
-| Profile | Joystick 1 B7 (huge) | Joystick 1 B5 (start) | Joystick 2 B7 (huge) | Joystick 2 B5 (start) |
-| --- | --- | --- | --- | --- |
-| NeonReef, CoinQuake | Space | C | Space | C |
-| FastDrop | Space | Alt+F4 | Space | Alt+F4 |
-| Lumberjack | Left | — | Alt+F4 | Right |
-
-Every game today maps **both controllers to the same keys**, so a game cannot tell P1 from P2. Lumberjack is the one
-exception, and its Joystick 2 row looks odd (huge = Alt+F4). Button numbers must be confirmed per controller at the
-cabinet (see the button test below). Each hook, `C:\arcade\<Game>\JoyToKey_<Game>.ahk`, does four things:
-
-- it starts JoyToKey with the game's `.cfg`;
-- it waits for the exe;
-- it closes the game when `c` is held 1.5 s (`KeyWait, c, L T1.5`, scoped with `#IfWinActive`);
-- it kills JoyToKey and releases the keys when the game exits.
-
-### Proposed mapping: `BoomBoomMatsuri.cfg`
-
-| Physical | JoyToKey | Key | In game |
-| --- | --- | --- | --- |
-| Joystick 1 Button 7 (P1 huge) | `Button07=1, 46:00:00:00` | **F** | P1 drum / solo left drum |
-| Joystick 2 Button 7 (P2 huge) | `Button07=1, 4A:00:00:00` | **J** | P2 drum / solo right drum |
-| Joystick 1 Button 5 (P1 start) | `Button05=1, 43:00:00:00` | **C** | P1 join / confirm; hold 1.5 s = exit |
-| Joystick 2 Button 5 (P2 start) | `Button05=1, 56:00:00:00` | **V** | P2 join / confirm; hold 1.5 s = exit |
-
-- F and J are the classic home-row rhythm keys, so a keyboard plays the same way in the browser build.
-- C stays the cabinet's "start/credit" key, as in every other game.
-- The hook `JoyToKey_BoomBoomMatsuri.ahk` copies Neon Reef's, with two `~c` and `~v` hold-to-exit hotkeys scoped to
-  the game's window, and `SendInput, {f up}{j up}{c up}{v up}` on exit.
-- If Joystick 1 turns out to be the **right-hand** controller, swap F and J in the cfg. The game never has to change.
-- The game ignores `event.repeat`, because JoyToKey repeats must not count as hits (Glowfall's `ButtonLatch`).
-- A **button test** page in the operator menu shows which key each physical button sends, so the mapping can be
-  checked at the cabinet in 10 seconds.
+Map your controller to F (left drum), J (right drum), C (P1 confirm), and V (P2 confirm).
+Controller configuration is managed outside this repository. Use the button test to verify each input.
+Repeated keydown events never count as additional hits.
 
 ## Modes
 
@@ -240,7 +208,7 @@ Open it by holding both starts for 3 s on the title, so kids don't wander in. It
 2. **Visual offset.** Notes scroll to the circle while the clicks play. Nudge until they flash exactly on the click.
 3. **Button test.** Shows F, J, C and V lighting up for each physical button.
 
-The offsets are saved in Local Storage, which the Vermilion backup already collects.
+The offsets are saved in Local Storage.
 
 ### Judgement windows
 
@@ -354,7 +322,7 @@ food stalls at a summer festival. It is cheerful, bright and family-friendly.
 - **Foreground:** your stall's counter and griddle across the bottom band, with the dish building on a plate beside
   the hit circle.
 - The critters and crowd are cheap instanced sprites bouncing on the beat.
-- Budget: at most 1.5 ms of GPU time on the RTX 3060.
+- Budget: at most 1.5 ms of GPU time on target hardware.
 
 ### Juice
 

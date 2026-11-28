@@ -1,6 +1,6 @@
 # Boom Boom Matsuri
 
-A two-button festival cooking rhythm game for the Vermilion cabinet's portrait monitor (1050×1680). You run a food
+A two-button festival cooking rhythm game for a portrait display. You run a food
 stall at a night matsuri. Red BOOM notes are the left drum, teal PIK notes the right drum, and gold FLIP notes need
 both drums together. The design is in [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md), the plan and decisions in
 [docs/ASSESSMENT.md](docs/ASSESSMENT.md).
@@ -30,8 +30,8 @@ Versus and Co-op come next (see the assessment).
 | --- | --- | --- |
 | **F** (or ←, or tap the left half) | P1 huge button | left drum (BOOM); menus: tap = next, hold 0.35 s = pick |
 | **J** (or →, or tap the right half) | P2 huge button | right drum (PIK) |
-| **C** | P1 start | start, confirm; hold 1.5 s to exit (AHK hook) |
-| **V** | P2 start | start, confirm; hold 1.5 s to exit (AHK hook) |
+| **C** | P1 start | start, confirm |
+| **V** | P2 start | start, confirm |
 | **C + V** held 3 s on the title, or **K** | | calibration |
 | **B** | | button test |
 | **M** | | mute |
@@ -59,19 +59,10 @@ Offsets live in Local Storage under `bbm-offsets`.
 **At the cabinet, check the σ from step 1.** About 15 ms or less means JoyToKey's path is fine. Much more means the
 huge buttons should be read with the Gamepad API (decision 3 in the assessment).
 
-## Cabinet install (Vermilion)
+## Desktop installation
 
-The files are in [`cabinet/`](cabinet):
-
-- `BoomBoomMatsuri.cfg` goes to `C:\Users\arcade\Documents\JoyToKey\`.
-  - Joystick 1 Button 7 = F, Joystick 2 Button 7 = J, Button 5 = C / V.
-  - If the drums come out swapped (check with the button test), swap F and J here.
-- `JoyToKey_BoomBoomMatsuri.ahk` goes to `C:\arcade\Boom Boom Matsuri\`.
-  - It loads the profile, closes the game when C or V is held 1.5 s, and stops JoyToKey and releases the keys on exit.
-  - Add it in LaunchBox as a before-launch additional app, and give the game entry `--fullscreen`.
-- `lavender-arcade-backup` still needs:
-  - an `electron-games.json` entry (asset `^Boom-Boom-Matsuri-(?<version>…)-win-x64-portable\.exe$`);
-  - the backup coverage and the `RESTORE.md` lines.
+Run the portable executable directly, or add it to LaunchBox with `--fullscreen`.
+Map your controller to the keyboard controls above; controller setup is managed outside this repository.
 
 ## Development
 
@@ -85,4 +76,4 @@ npm run capture -- http://127.0.0.1:5173/ captures 16,27,56   # 1050×1680 gamep
 npm run build:electron:win
 ```
 
-Pushing to `main` builds the Windows portable build in GitHub Actions and publishes it to the `latest` release.
+Pushes build Windows artifacts. Publishing requires a manual workflow run with audit approval.

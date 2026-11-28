@@ -25,13 +25,7 @@ and the chart and music feel, not in the tech.
 | Juice, Electron main/smoke, CI | ~400 | mostly copied |
 | Tests | ~600 | |
 
-Outside the repo, about 60 lines go into `lavender-arcade-backup`:
-
-- the JoyToKey `.cfg` and the AHK hook;
-- an `electron-games.json` entry;
-- the LaunchBox entry, `RESTORE.md`, and the `test.sh` checks.
-
-Nothing is deleted from other repos.
+Controller configuration and deployment are managed separately from this repository.
 
 ## Reuse
 
@@ -54,7 +48,7 @@ Build the full design in three playable milestones, each pushed to `main` as a `
 
 1. **Timing first: one song, Solo.**
    - Includes the clock, judge, calibration and button test, plus a plain lane.
-   - Install it on Vermilion with the new cfg and hook, and **measure tap jitter at the cabinet** before investing in
+   - Install it on the target system, and **measure tap jitter at the cabinet** before investing in
      art.
    - Exit criteria: jitter σ ≤ 15 ms and the offsets saved.
 2. **Game: all modes.**
@@ -84,7 +78,7 @@ WIP screenshots at 1050×1680 go out through every milestone.
 | **Audio output latency** (HDMI or monitor speakers) | hits feel "late" until calibrated | calibrate once; the offset is persisted and backed up |
 | **Music quality** (synthesized) | songs sound "chiptune-y" | a festival palette (drums, plucks, flute) suits synthesis; a sequencer is cheap to iterate; WIP audio clips go to you |
 | **Chart quality** (generated) | samey or awkward patterns | generator plus per-song hand overrides, with playtests at each tier |
-| **Controller order** (Joystick 1 might be the right side) | drums swapped | swap F and J in the cfg only; the button test shows it |
+| **Controller order** (Joystick 1 might be the right side) | drums swapped | swap the external F and J mappings; the button test shows it |
 | **Two-press BIG notes** and 50 ms chords for kids | missed BIGs | a 50 ms chord window is generous; Picnic has no BIGs |
 | **Originality** | resemblance to Taiko | own names, mascots, words and songs; the lane runs vertically; no don/ka |
 | **Effort** | about 3 milestones of work | each milestone is playable and shippable on its own |
@@ -120,4 +114,3 @@ My picks: 1a 2a 3a 4a 5a 6a 7a.
 - **Name:** Boom Boom Matsuri stays the working name. It still fits a festival of food stalls, and it is cheap to
   rename before the first cabinet install.
 - **Milestone 1** must be tried at the cabinet by a person (tap jitter, offsets) before the art work in milestone 3.
-  Lumberjack's Alt+F4 on Joystick 2 was handed to #2584.

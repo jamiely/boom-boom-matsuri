@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "main": "electron/main.mjs",
-  "description": "Two-button festival cooking rhythm game for the Vermilion cabinet",
+  "description": "Two-button festival cooking rhythm game for portrait displays",
   "author": "Jamie Ly",
   "scripts": {
     "dev": "vite --host 127.0.0.1",

@@ -11,7 +11,7 @@ import { Chef, type ChefMove } from './render/chef';
 import { PALETTE as C } from './render/fx';
 import { SONGS } from './songs';
 
-/** Cabinet keys (see cabinet/BoomBoomMatsuri.cfg): huge buttons F and J, start buttons C and V. */
+/** Keyboard controls: drums F and J, confirm buttons C and V. */
 export const KEYS = { left: 'KeyF', right: 'KeyJ', start1: 'KeyC', start2: 'KeyV' } as const;
 type Button = 'left' | 'right' | 'start1' | 'start2';
 const BUTTON_OF: Record<string, Button> = { KeyF: 'left', KeyJ: 'right', KeyC: 'start1', KeyV: 'start2', ArrowLeft: 'left', ArrowRight: 'right' };
@@ -638,7 +638,7 @@ export class Game {
       st.label(key, x, y, r * 0.7, C.cream);
       st.label(name, x, y + r + 50, 40, C.cream);
     }
-    st.label('Swap F/J in BoomBoomMatsuri.cfg if the sides are wrong', W / 2, 1380, 28, C.cream);
+    st.label('Swap external F/J mappings if the sides are wrong', W / 2, 1380, 28, C.cream);
     st.label('leaves after 5 s without a press', W / 2, 1440, 28, 'rgba(255,241,214,0.6)');
     if (ms - s.last > 5000) this.toTitle();
   }
