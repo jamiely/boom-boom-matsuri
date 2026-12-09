@@ -3,6 +3,7 @@ import { OFFSETS_KEY, SongClock, beatError, parseOffsets, tapStats, type Anchor,
 import { botInputs, type BotInput } from './core/bot';
 import { LATE, type Hit, type Release } from './core/play';
 import { Session } from './core/session';
+import { BESTS_KEY, bestKey, parseBests, recordBest } from './core/best';
 import { AudioEngine } from './audio/engine';
 import { renderSong } from './audio/render';
 import { Juice, type Recipe, type Weight } from './juice/core';
@@ -37,7 +38,7 @@ type Screen =
   | { name: 'title' }
   | { name: 'select'; pick: 'song' | 'tier'; song: number; tier: number; holdStart: number | null }
   | { name: 'play' }
-  | { name: 'results'; at: number; cleared: boolean; skipped: boolean }
+  | { name: 'results'; at: number; cleared: boolean; skipped: boolean; best: number; isNew: boolean; bestCheered?: boolean }
   | { name: 'calibrate'; step: 'audio' | 'visual'; start: number; errors: number[] }
   | { name: 'buttons'; lit: Record<Button, number>; last: number };
 
@@ -50,6 +51,7 @@ export class Game {
   readonly buffers = new Map<string, AudioBuffer>();
   readonly chef = new Chef();
   offsets: Offsets = parseOffsets(localStorage.getItem(OFFSETS_KEY));
+  readonly bests = parseBests(localStorage.getItem(BESTS_KEY));
   readonly autoplay: boolean;
   private anchor: Anchor = { contextTime: 0, performanceTime: performance.now() };
   private held = new Set<string>();
@@ -68,6 +70,12 @@ export class Game {
   private lastTier = 1;
   private lastFrame = performance.now();
   private frameDt = 0;
+  /** The combo last frame, and the last combo of 10+ that broke (with when, ms), for the HUD's break animation. */
+  private lastCombo = 0;
+  private comboBreak: { n: number; at: number } | null = null;
+  /** The best this song and tier had when the play began, and whether the score has passed it yet. */
+  private bestToBeat = 0;
+  private passedBest = false;
 
   constructor(root: HTMLElement, opts: { autoplay?: boolean } = {}) {
     this.autoplay = Boolean(opts.autoplay);
@@ -223,6 +231,10 @@ export class Game {
     this.botNext = 0;
     this.kneadsEnded.clear();
     this.kneadAt = -1;
+    this.lastCombo = 0;
+    this.comboBreak = null;
+    this.bestToBeat = this.bests[bestKey(session.song.id, session.tier)] ?? 0;
+    this.passedBest = false;
     this.screen = { name: 'play' };
   }
 
@@ -338,9 +350,13 @@ export class Game {
   private canLeaveResults(s: Extract<Screen, { name: 'results' }>) { return performance.now() - s.at > 1500; }
 
   private finish() {
-    const play = this.session!.play;
+    const session = this.session!, play = session.play;
     const now = performance.now();
-    this.screen = { name: 'results', at: now, cleared: play.cleared, skipped: false };
+    // The attract bot's perfect runs never set a best.
+    const { previous, isNew } = this.autoplay ? { previous: this.bestToBeat, isNew: false }
+      : recordBest(this.bests, bestKey(session.song.id, session.tier), play.score);
+    if (isNew) localStorage.setItem(BESTS_KEY, JSON.stringify(this.bests));
+    this.screen = { name: 'results', at: now, cleared: play.cleared, skipped: false, best: Math.max(previous, Math.round(play.score)), isNew: isNew && play.score > 0 };
     if (play.cleared) {
       this.audio.cheer();
       this.juice.fire('clear', 1);
@@ -460,6 +476,19 @@ export class Game {
     const teach = this.kneadTaught ? -1 : play.notes.findIndex((n, i) => n.kind === 'balloon' && !this.kneadsEnded.has(i));
     this.chef.simmering = play.holding !== null;
     this.chef.hype = play.combo >= 50 ? 3 : play.combo >= 25 ? 2 : play.combo >= 10 ? 1 : 0;
+    // A combo of 10 or more that breaks (a miss, a hot pan, a boiled simmer) shatters on the HUD with a thud.
+    if (play.combo < this.lastCombo && this.lastCombo >= 10) {
+      this.comboBreak = { n: this.lastCombo, at: ms };
+      this.audio.hit('miss');
+      this.juice.fire('hit', 2, { x: 0, y: 0.6 });
+    }
+    this.lastCombo = play.combo;
+    // Passing the best this song and tier had: a one-time cheer at the best marker.
+    if (s.name === 'play' && !this.autoplay && this.bestToBeat > 0 && !this.passedBest && play.score > this.bestToBeat) {
+      this.passedBest = true;
+      this.audio.hit('hey');
+      stage.fx.burst(150, 190, now, C.pink, 24, 'confetti', 600);
+    }
     const g = stage.g;
     g.save();
     stage.camera(this.juice);
@@ -495,7 +524,20 @@ export class Game {
     g.fillStyle = C.ink; g.beginPath(); g.roundRect(40, 116, W - 80, 26, 13); g.fill();
     g.fillStyle = gauge >= 0.7 ? C.lanternHot : C.boom; g.beginPath(); g.roundRect(44, 120, Math.max(18, (W - 88) * gauge), 18, 9); g.fill();
     g.fillStyle = C.cream; g.fillRect(40 + (W - 80) * 0.7, 108, 6, 42);
-    if (combo >= 3) {
+    if (this.bestToBeat > 0 && !this.autoplay) {
+      const passed = this.passedBest, p = passed ? 1 + Math.sin(performance.now() / 90) * 0.06 : 1;
+      g.save(); g.translate(40, 182); g.scale(p, p);
+      st.label(passed ? 'NEW BEST!' : `BEST ${this.bestToBeat.toLocaleString('en-US')}`, 0, 0, passed ? 40 : 30, passed ? C.pink : 'rgba(255,241,214,0.8)', 0, 'left', 300);
+      g.restore();
+    }
+    const broke = this.comboBreak, bu = broke ? (performance.now() - broke.at) / 800 : 1;
+    if (broke && bu < 1 && combo < 3) {
+      // The lost combo tips over, falls and fades, greyed out, with BREAK! under it.
+      g.save(); g.globalAlpha = 1 - bu * bu; g.translate(150 + bu * 30, 300 + bu * bu * 260); g.rotate(bu * 0.6);
+      st.label(`${broke.n}`, 0, 0, 96, '#a9b6ff', -0.08, 'center', 260);
+      st.label('BREAK!', 0, 68, 36, C.boom, -0.08);
+      g.restore();
+    } else if (combo >= 3) {
       const pop = 1 + Math.max(0, 1 - (performance.now() - Math.max(this.lit.left, this.lit.right)) / 120) * 0.15;
       g.save(); g.translate(150, 300); g.scale(pop, pop);
       st.label(`${combo}`, 0, 0, 96, combo >= 50 ? C.pink : C.lanternHot, -0.08, 'center', 260);
@@ -530,12 +572,26 @@ export class Game {
       st.label(`${Math.round(value * u)}`, W - 200, 600 + i * 80, 52, color, 0, 'right', 240);
     });
     const su = s.skipped ? 1 : Math.max(0, Math.min(1, (age - 2.4) / 0.8));
-    if (su > 0) st.label(Math.round(play.score * su).toLocaleString('en-US'), W / 2, 1090, 110, C.cream);
+    if (su > 0) st.label(Math.round(play.score * su).toLocaleString('en-US'), W / 2, 1080, 110, C.cream);
     if (su >= 1) {
       const r = play.rank;
-      st.label(r, W / 2, 1230, r.length > 2 ? 110 : 170, r === 'C' ? '#a9b6ff' : C.gold, -0.1);
+      st.label(r, W / 2, 1285, r.length > 2 ? 110 : 170, r === 'C' ? '#a9b6ff' : C.gold, -0.1);
+      if (s.isNew) {
+        const p = 1 + Math.sin(age * 9) * 0.06;
+        g.save(); g.translate(W / 2, 1180); g.scale(p, p);
+        st.label('NEW BEST!', 0, 0, 60, C.pink, -0.05);
+        g.restore();
+      } else st.label(`BEST ${s.best.toLocaleString('en-US')}`, W / 2, 1175, 36, 'rgba(255,241,214,0.85)');
     }
-    if (age > 1.5) st.label(s.skipped ? 'DRUM: COOK AGAIN   START: MENU' : 'DRUM: SKIP', W / 2, 1340, 38, C.cream);
+    // The tally lands: a new best erupts with fireworks and the crowd, once.
+    if (s.isNew && !s.bestCheered && su >= 1) {
+      s.bestCheered = true;
+      this.audio.hit('hey'); this.audio.hit('big');
+      st.fx.volley(W, H, now, [C.pink, C.gold, C.mint]);
+      st.fx.burst(W / 2, 1180, now, C.pink, 40, 'confetti', 900);
+      this.juice.fire('milestone', 1);
+    }
+    if (age > 1.5) st.label(s.skipped ? 'DRUM: COOK AGAIN   START: MENU' : 'DRUM: SKIP', W / 2, 1390, 38, C.cream);
     if (!s.skipped && age > 4) s.skipped = true;
   }
 
@@ -585,6 +641,8 @@ export class Game {
       if (hold >= 1) { this.pick(s); return; }
     }
     st.label(s.pick === 'song' ? 'TAP: NEXT   HOLD: PICK' : 'TAP: NEXT   HOLD: COOK!', W / 2, 1100, 44, C.mint);
+    const best = s.pick === 'tier' ? this.bests[bestKey(SONGS[s.song]!.id, TIERS[s.tier]!)] : undefined;
+    if (best) st.label(`BEST ${best.toLocaleString('en-US')}`, W / 2, 1190, 44, C.cream);
   }
 
   private drawCalibrate(now: number, s: Extract<Screen, { name: 'calibrate' }>) {

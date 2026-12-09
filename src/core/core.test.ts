@@ -6,6 +6,7 @@ import { LATE, Play, WINDOWS } from './play';
 import { SongClock, beatError, parseOffsets, tapStats } from './clock';
 import { pancakes } from '../songs/pancakes';
 import { Session } from './session';
+import { bestKey, parseBests, recordBest } from './best';
 
 const tap = (time: number, side: 'left' | 'right' = 'left'): Note => ({ kind: 'tap', side, time, step: 0 });
 
@@ -250,5 +251,24 @@ describe('retry starts fresh', () => {
     expect(session.clock.start).toBe(250);
     expect(session.clock.heardAt({ contextTime: 250, performanceTime: 0 }, 0)).toBe(0);
     expect(session.attempt).toBe(2);
+  });
+});
+
+describe('personal bests', () => {
+  it('a first score is a new best; only a higher score replaces it, per song and tier', () => {
+    const bests = parseBests(null);
+    expect(recordBest(bests, bestKey('pancakes', 'lunch'), 500_000.4)).toEqual({ previous: 0, isNew: true });
+    expect(bests['pancakes/lunch']).toBe(500_000);
+    expect(recordBest(bests, bestKey('pancakes', 'lunch'), 400_000)).toEqual({ previous: 500_000, isNew: false });
+    expect(recordBest(bests, bestKey('pancakes', 'lunch'), 500_000)).toEqual({ previous: 500_000, isNew: false });
+    expect(recordBest(bests, bestKey('pancakes', 'feast'), 100)).toEqual({ previous: 0, isNew: true });
+    expect(recordBest(bests, bestKey('pancakes', 'lunch'), 612_345)).toEqual({ previous: 500_000, isNew: true });
+    expect(parseBests(JSON.stringify(bests))).toEqual({ 'pancakes/lunch': 612_345, 'pancakes/feast': 100 });
+  });
+
+  it('bad stored data is ignored', () => {
+    expect(parseBests('not json')).toEqual({});
+    expect(parseBests('[1,2]')).toEqual({});
+    expect(parseBests(JSON.stringify({ a: 'x', b: -5, c: null, d: 42 }))).toEqual({ d: 42 });
   });
 });
