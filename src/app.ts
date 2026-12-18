@@ -4,6 +4,7 @@ import { botInputs, type BotInput } from './core/bot';
 import { LATE, type Hit, type Release } from './core/play';
 import { Session } from './core/session';
 import { BESTS_KEY, bestKey, parseBests, recordBest } from './core/best';
+import { RESULTS, burntLine, timingHint } from './core/feedback';
 import { AudioEngine } from './audio/engine';
 import { renderSong } from './audio/render';
 import { Juice, type Recipe, type Weight } from './juice/core';
@@ -312,7 +313,9 @@ export class Game {
     fx.burst(x, y, now, color, great ? 10 : 5, 'slice', great ? 650 : 420);
     if (great) fx.burst(x, y, now, C.lanternHot, 6, 'spark', 700);
     if (hit.type === 'simmer') { fx.stamp('SIMMER…', x, STAMP_Y, now, C.cream, 60, 'ぐつぐつ', 0.7); return; }
-    fx.stamp(great ? 'GREAT!!' : 'GOOD!', x, STAMP_Y, now, great ? C.lanternHot : C.cream, great ? 64 : 56, great ? 'イイネ!' : undefined, 0.45);
+    // A GOOD says which way it was off, so the player knows whether to wait or hurry.
+    const hint = timingHint(hit);
+    fx.stamp(great ? 'GREAT!!' : hint ? `GOOD! ${hint}` : 'GOOD!', x, STAMP_Y, now, great ? C.lanternHot : C.cream, great ? 64 : 56, great ? 'イイネ!' : undefined, 0.45);
     this.milestone(play.combo, now);
   }
 
@@ -506,7 +509,8 @@ export class Game {
     this.chef.draw(g, CHEF.x, CHEF.y, CHEF.scale, now, Math.max(0, beat));
     stage.effects(now);
     g.restore();
-    this.drawHud(play.score, play.combo, play.gauge, session);
+    // The results card has its own MAX COMBO; the HUD's combo would peek out behind its title.
+    this.drawHud(play.score, s.name === 'play' ? play.combo : 0, play.gauge, session);
     if (t < 2 * 4 * beatLen && s.name === 'play') {
       const left = 8 - Math.floor(Math.max(0, beat));
       stage.label(t < 0 ? 'READY?' : left > 2 ? 'GET SET' : 'COOK!', W / 2, 620, 130, C.lanternHot, -0.05);
@@ -530,7 +534,7 @@ export class Game {
       st.label(passed ? 'NEW BEST!' : `BEST ${this.bestToBeat.toLocaleString('en-US')}`, 0, 0, passed ? 40 : 30, passed ? C.pink : 'rgba(255,241,214,0.8)', 0, 'left', 300);
       g.restore();
     }
-    const broke = this.comboBreak, bu = broke ? (performance.now() - broke.at) / 800 : 1;
+    const broke = this.screen.name === 'play' ? this.comboBreak : null, bu = broke ? (performance.now() - broke.at) / 800 : 1;
     if (broke && bu < 1 && combo < 3) {
       // The lost combo tips over, falls and fades, greyed out, with BREAK! under it.
       g.save(); g.globalAlpha = 1 - bu * bu; g.translate(150 + bu * 30, 300 + bu * bu * 260); g.rotate(bu * 0.6);
@@ -557,7 +561,7 @@ export class Game {
     const pop = Math.min(1, age / 0.35);
     g.save(); g.translate(W / 2, 360); g.scale(0.4 + pop * 0.6 + Math.sin(age * 5) * 0.03, 0.4 + pop * 0.6);
     st.label(s.cleared ? 'DELICIOUS!!' : 'A BIT BURNT!', 0, 0, s.cleared ? 150 : 120, s.cleared ? C.lanternHot : '#a9b6ff', -0.07);
-    st.label(s.cleared ? 'おいしい!  ORDER UP!' : 'もういっかい!', 0, 110, 44, C.cream, -0.07);
+    st.label(s.cleared ? 'おいしい!  ORDER UP!' : burntLine(play.gauge), 0, RESULTS.subtitle - 360, 44, s.cleared ? C.cream : C.lanternHot, -0.07, 'center', 900);
     g.restore();
     // Tally counts up line by line; a drum press skips straight to the end.
     const lines: [string, number, string][] = [
@@ -568,30 +572,31 @@ export class Game {
     lines.forEach(([name, value, color], i) => {
       const u = s.skipped ? 1 : Math.max(0, Math.min(1, (age - 0.6 - i * 0.35) / 0.4));
       if (u <= 0) return;
-      st.label(name, 200, 600 + i * 80, 46, color, 0, 'left', 420);
-      st.label(`${Math.round(value * u)}`, W - 200, 600 + i * 80, 52, color, 0, 'right', 240);
+      const y = RESULTS.tally + i * RESULTS.tallyStep;
+      st.label(name, 200, y, 46, color, 0, 'left', 420);
+      st.label(`${Math.round(value * u)}`, W - 200, y, RESULTS.tallySize, color, 0, 'right', 240);
     });
     const su = s.skipped ? 1 : Math.max(0, Math.min(1, (age - 2.4) / 0.8));
-    if (su > 0) st.label(Math.round(play.score * su).toLocaleString('en-US'), W / 2, 1080, 110, C.cream);
+    if (su > 0) st.label(Math.round(play.score * su).toLocaleString('en-US'), W / 2, RESULTS.score, RESULTS.scoreSize, C.cream);
     if (su >= 1) {
       const r = play.rank;
-      st.label(r, W / 2, 1285, r.length > 2 ? 110 : 170, r === 'C' ? '#a9b6ff' : C.gold, -0.1);
+      st.label(r, W / 2, RESULTS.rank, r.length > 2 ? 110 : RESULTS.rankSize, r === 'C' ? '#a9b6ff' : C.gold, -0.1);
       if (s.isNew) {
         const p = 1 + Math.sin(age * 9) * 0.06;
-        g.save(); g.translate(W / 2, 1180); g.scale(p, p);
-        st.label('NEW BEST!', 0, 0, 60, C.pink, -0.05);
+        g.save(); g.translate(W / 2, RESULTS.best); g.scale(p, p);
+        st.label('NEW BEST!', 0, 0, RESULTS.newBestSize, C.pink, -0.05);
         g.restore();
-      } else st.label(`BEST ${s.best.toLocaleString('en-US')}`, W / 2, 1175, 36, 'rgba(255,241,214,0.85)');
+      } else st.label(`BEST ${s.best.toLocaleString('en-US')}`, W / 2, RESULTS.best, 36, 'rgba(255,241,214,0.85)');
     }
     // The tally lands: a new best erupts with fireworks and the crowd, once.
     if (s.isNew && !s.bestCheered && su >= 1) {
       s.bestCheered = true;
       this.audio.hit('hey'); this.audio.hit('big');
       st.fx.volley(W, H, now, [C.pink, C.gold, C.mint]);
-      st.fx.burst(W / 2, 1180, now, C.pink, 40, 'confetti', 900);
+      st.fx.burst(W / 2, RESULTS.best, now, C.pink, 40, 'confetti', 900);
       this.juice.fire('milestone', 1);
     }
-    if (age > 1.5) st.label(s.skipped ? 'DRUM: COOK AGAIN   START: MENU' : 'DRUM: SKIP', W / 2, 1390, 38, C.cream);
+    if (age > 1.5) st.label(s.skipped ? 'DRUM: COOK AGAIN   START: MENU' : 'DRUM: SKIP', W / 2, RESULTS.prompt, 38, C.cream);
     if (!s.skipped && age > 4) s.skipped = true;
   }
 
